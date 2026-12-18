@@ -222,7 +222,7 @@ check("35 fatmem.find_pid default exe is the game exe", FM.find_pid.__defaults__
 ps1 = open(os.path.join(ROOT, "twai_mod", "start", "twai_start3.ps1"), encoding="utf-8").read()
 check("36 start3.ps1: no Rome II name, app id and process come from the game module, admin reader only with MEMREAD_ON",
       "214950" not in ps1 and "Rome2" not in ps1 and "Total War Rome II" not in ps1 and "twai_game.py" in ps1
-      and "$memRead -and" in ps1 and "$gameApp" in ps1 and "Get-Process $gameProc" in ps1)
+      and "$memRead -and" in ps1 and "$gameApp" in ps1 and "$procNames = @($gameProc)" in ps1 and "Get-Process -Name $procNames" in ps1)   # ATT64: the process list starts from PROCESS
 
 shutil.rmtree(tmp, ignore_errors=True)
 if fails:

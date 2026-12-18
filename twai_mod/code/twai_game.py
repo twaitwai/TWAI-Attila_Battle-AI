@@ -15,6 +15,11 @@ GAME_NAME = "Total War: Attila"
 GAME_SUBDIR = "Total War Attila"          # folder under <steam library>\steamapps\common
 GAME_EXE = "Attila.exe"
 PROCESS = "Attila"                        # process name without .exe (Get-Process)
+# ATT64: the attila64 build build "attila64 build". It lives in a subfolder of the game.
+GAME64_EXE = r"attila64\attila64.exe"      # relative to the game folder; the starter asks once whether to start it
+PROCESS64 = "attila64"                    # its process name without .exe
+USED_MODS64 = r"attila64\mod_list.txt"     # its mod list (same format as used_mods.txt), relative to the game folder
+ATT64_ON = True                           # ATT64 switch: offer the second-build start and read its mod list (off: 32-bit only)
 STEAM_APP_ID = 325610
 APPDATA_SUB = "Attila"                    # %APPDATA%\The Creative Assembly\<APPDATA_SUB>
 PROMPT_GAME = "Total War: Attila (often with the mod Medieval Kingdoms 1212 AD)"   # game name in every Claude prompt
@@ -53,6 +58,24 @@ VILLAGE_FAMILY = {"att_sub_cult_barbarian_germanic_west": "nordic"}   # game tes
 LOADMAP_BOX = (-246, -264, 250, 232)
 
 DEFENDER_CAMPAIGNS = ("main_attila",)   # campaign names the defender rule of twai_battlemap knows
+
+# CITY-ATT 18.12. (owner game test 20261218_121926, MK1212 city krakau small): city and fort maps of Attila
+# (twai_attmaps; Rome II has no twai_game: the getattr defaults there change nothing).
+CITY_MOD_PACKS_ON = True                  # also the mod packs of the map dump (load order of used_mods.txt) before STADT_PACKS
+BASE_TILE_PACKS = ("tiles.pack", "tiles2.pack", "tiles3.pack", "tiles4.pack")   # base game tile packs (not mods)
+CITY_SETS = ("settlement_", "assembly_kit")   # tile sets with city maps (assembly_kit = mod maps, <set>/<name>/<size>)
+# The game lists the buildings of the escalation file first (live item 1 = its first gate), then building_list. Gates,
+# towers and capture points of many Attila cities live only there (nordic_city_b small, MK1212 custom cities).
+CITY_ESCALATION = "bmd_data_escalation1.xml"
+GATE_KEY_WORDS = ("gateway",)             # Attila files towers under the category gate: a gate piece needs one of these
+FORT_WALL_KEYS = ("siege_barricade_wall_1_encampment", "siege_barricade_wall_2_encampment")   # encampment palisade
+FORT_AXIS_TOL_DEG = 5.0                   # palisade pieces this near the fitted axes make the lines (the rest: corner curves)
+FORT_CURVE_GAP_M = 10.0                   # a curved corner piece this near a gap (beyond half its width) closes it
+FORT_TILES = ("encampments/att_encampment_roman_west_8x8", "encampments/att_encampment_eastern_8x8",
+              "encampments/att_encampment_barbarian_8x8")
+GO_OUTLINES_BLOCK = False                 # go_outlines.xml are area outlines in Attila (band along the wall, whole town)
+MAPFP_REPEAT_MAX = 5                      # a sample line (name, position) seen more often is a bridge filler, not a building
+CAT_VARIANT_RE = r"_v\d+$"                 # a building key without a category row: the key without this suffix (MK1212 _v1, _v2)
 
 # The memory readers (twai_fatmem, twai_moralemem, twai_formmem) use Rome II exe offsets only: off for Attila
 MEMREAD_ON = False

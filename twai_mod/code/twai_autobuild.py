@@ -66,7 +66,7 @@ def config(game, here=None, cfg=None):
          "dump": dev_dump if os.path.isdir(dev_dump) else P.data_path(game, "twai_packdump", write=True),
          "workshop": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(game))), "workshop", "content",
                                   str(GM.STEAM_APP_ID)),
-         "ammo": os.path.join(here, "twai_ammo.json"), "used_mods": os.path.join(game, US.USED_MODS)}
+         "ammo": os.path.join(here, "twai_ammo.json"), "used_mods": P.used_mods_path(game)}   # ATT64
     c["schema"] = next((p for p in (P.data_path(game, "schema_rom2.ron"),
                                     os.path.join(os.path.dirname(here), "data", "schema_rom2.ron"),
                                     os.path.join(twai, "twai_dev", "data", "schema_rom2.ron")) if os.path.isfile(p)),

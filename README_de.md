@@ -52,7 +52,7 @@ Feldschlachten, Belagerungen (Angriff und Verteidigung, Straßenkampf), Dorfschl
 
 - TWAI ist ein Hobbyprojekt in Entwicklung. Vieles ist neu und noch in Spieltests.
 - Es führt das KI-Heer einer Kampagnenschlacht. Die Kampagnenkarte spielt es nicht.
-- Die Attila-Version ist neu: getestet in Feld- und Dorfschlachten, andere Schlachtarten warten noch auf mehr Spieltests. Getesteter Mod: MK1212. Die Einheitendaten baut TWAI auf deinem PC aus den installierten Packs. Die Speicher-Leser (Müdigkeit, Moral) sind aus. Kartendaten für Städte gibt es für Attila noch nicht, darum sind einige Karten-Funktionen eingeschränkt.
+- Die Attila-Version ist neu: getestet in Feld- und Dorfschlachten, andere Schlachtarten warten noch auf mehr Spieltests. Getesteter Mod: MK1212. Die Einheitendaten baut TWAI auf deinem PC aus den installierten Packs. Die Speicher-Leser (Müdigkeit, Moral) sind aus. 64 bit friendly: TWAI findet die Spielversion im Ordner `attila64` und fragt einmal, welche gestartet werden soll. Stadt- und Lagerkarten baut TWAI bei der Installation aus deinem Spiel und deinen Mods.
 - Stufe 2 und 3 verbrauchen dein Claude-Nutzungslimit.
 
 ## Ganze Anleitung
