@@ -25,6 +25,8 @@ at 40 % it retreats"). Both inside this rule, no second posture switch:
   cannot run (no map rectangle, no shooter known) it attacks instead: waiting in his range is never the answer.
   While away the ratio is checked every ATR1_HOLD_S s; at ATR1_ATTACK_R + ATR1_BACK_PAD it attacks. Away ends with the
   phase form/hold (the fight started) or a posture change.
+UF2 (GT-ATT-1812, switch UF2_ON): the shield branch of Tactician.abilities asks shield_ok: a static shield formation
+(UF2_STATIC: shield screen, defensive testudo) stays off while the job still needs more than FORM_MOVE_M.
 """
 import twai_engineposture as PS
 import twai_enemyview as VI   # VIS1: known enemies only (visible, hidden shooters, ghosts at the last seen spot)
@@ -47,6 +49,22 @@ ATR1_BACK_PAD = 0.1     # chosen: hysteresis: away -> attack only at ATR1_ATTACK
 PHASES = ("form", "hold")   # the switch happens before the line fights; the history runs in every phase
 _FALLBACK_SHIELD = ("form_testudo", "form_shield_wall", "form_testudo_defensive", "form_shield_screen",
                     "form_cavalry_testudo")
+UF2_ON = True           # UF2 (GT-ATT-1812, owner 18.12.: no unit stands when an attack is needed): a STATIC shield
+#                         formation is not switched on for a unit whose job needs more than FORM_MOVE_M; False = as before
+UF2_STATIC = ("form_testudo_defensive", "form_shield_screen")   # data: "static defensive formation" (MK1212 108 + 23
+#                         units); the mobile ones (shield wall x0.85, testudo x0.75 speed) still go on under fire
+
+
+def shield_ok(tac, u, g, key, st):
+    """UF2 hook in Tactician.abilities (the shield branch): False for a static shield formation while the unit's job
+    still needs more than FORM_MOVE_M of movement (a march or an advance under fire must not stop it). Never raises."""
+    if not UF2_ON or key not in UF2_STATIC:
+        return True
+    try:
+        T = _tmod()
+        return tac.job_need(u, g or {}, st) <= T.FORM_MOVE_M
+    except Exception:  # noqa
+        return True
 
 
 def state(tac):

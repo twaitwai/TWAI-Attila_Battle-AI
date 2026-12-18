@@ -198,7 +198,7 @@ def main(argv=None):
 
 def ensure_png(game, say=print):
     """PNG2 (16.12., owner: players often had no TWAI picture in the mod manager): at every start the mod manager picture
-    is put next to the pack in <game>\data (same name as the pack) when it is missing or outdated, not only by the
+    is put next to the pack in <game>\\data (same name as the pack) when it is missing or outdated, not only by the
     installer. Never raises; one 'PNG2:' line only when it copied."""
     try:
         I = _inst()

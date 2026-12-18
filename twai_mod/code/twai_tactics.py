@@ -4295,7 +4295,8 @@ class Tactician:
                 want = None
             elif WG.WG1_ON and wedg and role in WG.ROLES and WG.owns(self, st, u, g, on, wedg[0], foes):
                 want = WG.want_of(self, uid)   # WG1: on before the charge, kept through the cycle, off when idle
-            elif shld and u.get("under_fire") and not inf_close and not attacking and not in_melee:
+            elif shld and u.get("under_fire") and not inf_close and not attacking and not in_melee \
+                    and UF.shield_ok(self, u, g, shld[0], st):   # UF2: no static shield formation on a march
                 want = shld[0]
             elif wedg and attacking and role in ("shock_cav", "melee_cav", "general") and not WG.WG1_ON:
                 t = st["by_id"].get(g.get("target") or "")

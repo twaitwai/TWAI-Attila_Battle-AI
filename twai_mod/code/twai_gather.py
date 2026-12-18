@@ -31,6 +31,10 @@ Rule (plain field battle only: twai_localplan.plain_field as TERR1 and TWO1; not
   their jobs: only the anchor moves).
 Hook: Tactician.step after PV1's pivot, before line1_center (2 lines). Never raises. Logs "GATHER1: ...".
 State tac._gather1. Switch GATHER1_ON (False: no state, anchor and roles as before).
+GATHER1b (GT-ATT-1812, game test 20261218_151431: 17 late units 1200 m away, no gather; PHX1 put their hoplites into the
+block, AP1 and ML1 took a late spear as the line reference): `apart` names the late land units (any kind) not yet
+within GATHER1B_JOIN_M of a main army foot unit (latched once joined). twai_pikewall leaves them out of the block,
+twai_anchorpace out of the line reference. Switch GATHER1B_ON (False: as before).
 """
 import math
 
@@ -48,6 +52,9 @@ GATHER1_TERR_STEP_M = 40.0    # chosen: other spots along the segment when the l
 GATHER1_FACE_M = 300.0        # the face point this far in front of the anchor (as the engine)
 GATHER1_FORMED = 0.75         # joined: this share of the line foot of both parts "on slot" (twai_tactics.LINE_FORMED)
 GATHER1_STATUS_S = 3          # chosen: the executor status counts from this many seconds after the start (new slots)
+GATHER1B_ON = True            # GT-ATT-1812 (game test 20261218_151431): a late part that has not joined the main army is
+#                               no phalanx block member and no line reference (apart); False = as before
+GATHER1B_JOIN_M = 150.0       # guessed (as GATHER1_CLUSTER_M): a late unit this close to a main army foot unit has joined
 
 CAV_ROLES = ("shock_cav", "melee_cav", "missile_cav", "chariot", "elephant", "general")
 LINE_ROLES = ("line1", "line2", "reserve")
@@ -75,6 +82,55 @@ def state(tac):
 def active(tac):
     """True while a gather runs (other modules may yield)."""
     return bool(GATHER1_ON and (tac.__dict__.get("_gather1") or {}).get("ep"))
+
+
+def apart(tac, st):
+    """GATHER1b (GT-ATT-1812): ids of own land units that arrived after the battle start and have not yet joined the main
+    army (none within GATHER1B_JOIN_M of a main army foot unit; any kind, riders and generals too). A unit that came
+    that close once is joined for good (no flicker). The phalanx block (twai_pikewall), the line reference of AP1 and
+    ML1 (twai_anchorpace) leave these units out, so the main army never waits for a part that is still hundreds of
+    metres away. Empty set: switch off, no GATHER1 state yet (deployment, tests), no main army foot. Cached per tick.
+    Never raises."""
+    if not (GATHER1_ON and GATHER1B_ON):
+        return set()
+    try:
+        s = tac.__dict__.get("_gather1")
+        if not s or not s.get("init") or not s.get("base"):
+            return set()
+        now = st.get("tick") or 0
+        c = s.get("apart")
+        if c is not None and c[0] == now:
+            return c[1]
+        own = [u for u in tac.own(st) if u.get("kind") != "ship"]
+        main = [u for u in own if u["id"] in s["base"] and tac.db.role_of(u) not in CAV_ROLES
+                and not tac.is_general(u)]
+        joined = s.setdefault("joined", set())
+        out = set()
+        if main:
+            for u in own:
+                uid = u["id"]
+                if uid in s["base"] or uid in joined:
+                    continue
+                d, v = min((_d(_p(u), _p(w)), w["id"]) for w in main)
+                if d <= GATHER1B_JOIN_M:
+                    joined.add(uid)
+                    tac.log("GATHER1b: %s joined the main army (%d m from %s)" % (uid, round(d), v))
+                else:
+                    out.add(uid)
+        out = frozenset(out)
+        if out and out != s.get("apart_said"):
+            far = min(min(_d(_p(u), _p(w)) for w in main) for u in own if u["id"] in out)
+            tac.log("GATHER1b: %s not yet with the main army (nearest %d m): no block member, no line reference" % (
+                _ids(out), round(far)))
+        s["apart_said"] = out if out else s.get("apart_said")
+        s["apart"] = (now, out)
+        return out
+    except Exception as e:  # noqa: BLE001
+        try:
+            tac.log("GATHER1b error: %s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa
+            pass
+        return set()
 
 
 def update(tac, st, foes=None):
