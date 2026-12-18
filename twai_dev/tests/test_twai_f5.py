@@ -15,6 +15,8 @@ DB.data["F5_Test_Fast_Foot"] = {"role": "melee_inf", "speed_run": 9.0}    # synt
 fails = []
 T.H1_ON = False          # the stub below stands in for tac.h1
 T.F5_ON = True           # the package under test (also when the regression runs with the switch off in the file)
+import twai_recharge as _RCH  # noqa: E402
+_RCH.RCH1_ON = False     # RCH1 pinned off: these checks prove F5's own timing (ride in at the out point); test_twai_rch1 has the Attila wait
 
 
 def check(name, ok, info=""):

@@ -19,6 +19,7 @@ import sys
 import twai_cavdefence as CD   # SN5a: fall back reset, SN4b approach and lurk (switch CD.CD_ON)
 import twai_cavroute as CR
 import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee (switch MCV.MCAV1_ON)
+import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
 import twai_route as RT
 import twai_streetcav2 as SC2   # SN3c: no cap, stop rules, new targets, endgame general (switch SC2.SN3C_ON)
 import twai_streets as STR
@@ -404,7 +405,14 @@ def _rider(tac, st, m, u, r, own, foes_in):
         return got[-1] if got else _attack(uid, t["id"])
     d = dist(pos(u), pos(t))
     if r["ph"] == "out":
-        if dist(pos(u), r["out"]) <= RT.Walker.arrive_m(STR.Spread.speed(tac, u)) or now - r["out_t"] > SC_OUT_MAX_S:
+        done = dist(pos(u), r["out"]) <= RT.Walker.arrive_m(STR.Spread.speed(tac, u)) or now - r["out_t"] > SC_OUT_MAX_S
+        if done and not RCH.ready(r["out_t"], now):   # RCH1: at the out point, the charge bonus is not back: it waits
+            if r.get("rch_said") != r["out_t"]:
+                r["rch_said"] = r["out_t"]
+                tac.log(RCH.line(uid, r["out_t"], now, "(street out point)"))
+            tac.notes[uid] = "Street cav: waits at %s for the charge bonus" % place(c, r["out"])
+            return _move(uid, r["out"])
+        if done:
             r["ph"], r["hit"] = "fight", None
             tac.log("Street cav: %s charges %s again from %s (cycle %d)" % (uid, t["id"], place(c, pos(u)), r["cyc"]))
         else:

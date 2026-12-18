@@ -18,6 +18,8 @@ DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))
 T.H1_ON = False
 T.F5_ON = True
 GNP.GN1_ON = False
+import twai_recharge as _RCH  # noqa: E402
+_RCH.RCH1_ON = False     # RCH1 pinned off: these checks prove CYC1's own timing (GEN3 pause 10 s); test_twai_rch1 has the Attila wait
 fails = []
 
 

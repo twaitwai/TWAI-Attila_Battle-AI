@@ -57,6 +57,11 @@ DEFENDER_CAMPAIGNS = ("main_attila",)   # campaign names the defender rule of tw
 # The memory readers (twai_fatmem, twai_moralemem, twai_formmem) use Rome II exe offsets only: off for Attila
 MEMREAD_ON = False
 
+# RCH1 (owner decision 18.12.): the charge bonus of a rider needs this many seconds to recharge after it left the melee. It is the
+# _kv_rules value charge_cool_down_time (Attila 30 s; Rome II vanilla 10 s, DeI 7 s). A rider that pulled out waits this long
+# (counted from leaving the melee) before the next charge order (twai_recharge). Rome II has no twai_game.py: no wait there.
+CHARGE_RECHARGE_S = 30
+
 # ATTFIX1: general abilities. Attila's enable effects are att_effect_general_ability_enable_<name>_<level 1..5>, scope
 # general_to_character_own; the battle abilities they open are att_gen_<family>_<level 01..05> (data: table
 # effect_bonus_value_unit_ability_junctions, bonus value "enable"). twai_genabil keeps its internal keys (com_rally, ...) and

@@ -243,6 +243,51 @@ local function describe_char(out, prefix, c)
 	end
 end
 
+-- PBG1 18.12. (owner crash report, Attila with MK1212: attacking a city killed the game after the panel move_options,
+-- no "prebattle written" line): crash guard for the risky prebattle steps. Before each step the marker
+-- twai_pb_trying.txt holds the step name; the write empties it at its end. A marker that is not empty at the next load
+-- names the step that killed the game: that step is turned off (file twai_pb_<step>_bad.txt; delete it to try again).
+-- ATTFIX2 key probe (has_skill / has_trait / has_ancillary with the Attila keys, then trait_level and trait_points on
+-- hits): the prime suspect, off by default until the owner tested it; the file twai_keyprobe_on.txt turns it on.
+local KEYPROBE_DEFAULT_ON = false
+local pbg = {bad = {}, checked = false}
+local function pbg_mark(step)
+	pcall(function() local w = open("twai_pb_trying.txt", "w"); if w then w:write(step or ""); w:close() end end)
+end
+local function pbg_file(name)
+	local ok, r = pcall(function() return open(name, "r") end)
+	if ok and r then pcall(function() r:close() end); return true end
+	return false
+end
+local function pbg_setup()
+	if pbg.checked then return end
+	pbg.checked = true
+	pcall(function()
+		local r = open("twai_pb_trying.txt", "r")
+		if not r then return end
+		local t = r:read("*a") or ""
+		r:close()
+		t = string.gsub(t, "[^%w_]", "")
+		if t ~= "" then
+			local w = open("twai_pb_" .. t .. "_bad.txt", "w")
+			if w then w:write("the game died in this prebattle step last time\n"); w:close() end
+			log("PBG1: the game died last time in prebattle step " .. t .. ": step off (twai_pb_" .. t .. "_bad.txt)")
+			pbg_mark("")
+		end
+	end)
+end
+-- true when the step may run; marks it as running (the caller ends the write with pbg_mark(""))
+local function pbg_on(step)
+	pbg_setup()
+	if pbg.bad[step] == nil then pbg.bad[step] = pbg_file("twai_pb_" .. step .. "_bad.txt") end
+	if pbg.bad[step] then return false end
+	pbg_mark(step)
+	return true
+end
+local function keyprobe_on()
+	return KEYPROBE_DEFAULT_ON or pbg_file("twai_keyprobe_on.txt")
+end
+
 -- General probe (new 2026-11-05 night) -----------------------------------------------------------
 local KEYS = nil
 pcall(function() KEYS = require("lua_scripts.twai_keys") end)
@@ -334,7 +379,8 @@ local function write_prebattle(event, context)
 	end
 	local key = nil
 	if RG2_ON then
-		local okk, k = pcall(battle_key, pb)
+		local okk, k = false, nil
+		if pbg_on("battle_key") then okk, k = pcall(battle_key, pb) end   -- PBG1
 		if okk then key = k end
 		if key then seen_key = key end
 	end
@@ -358,7 +404,8 @@ local function write_prebattle(event, context)
 	if RG2_ON then out[#out + 1] = "rg2_key=" .. tostring(key) end
 	if pb then
 		local both = has(pb, "has_attacker") and has(pb, "has_defender")
-		for _, m in ipairs(PB_CALLS) do
+		local calls_on = pbg_on("pb_calls")   -- PBG1
+		for _, m in ipairs(calls_on and PB_CALLS or {}) do
 			-- PB1 fix 15.12.: side values (attacker_is_stronger, percentage_of_...) only with both sides present
 			if both or string.sub(m, 1, 4) == "has_" or not (string.find(m, "attacker") or string.find(m, "defender")) then
 				out[#out + 1] = "pb." .. m .. "=" .. val(function() return pb[m](pb) end)
@@ -372,14 +419,25 @@ local function write_prebattle(event, context)
 		end
 		local att = pb_side(pb, "attacker")
 		local def = pb_side(pb, "defender")
-		describe_char(out, "attacker", att)
-		describe_char(out, "defender", def)
-		local okp, errp = pcall(probe_char, out, "attacker", att)
-		if not okp then out[#out + 1] = "attacker.probe_err=" .. tostring(errp) end
-		okp, errp = pcall(probe_char, out, "defender", def)
-		if not okp then out[#out + 1] = "defender.probe_err=" .. tostring(errp) end
+		for _, sd in ipairs({{"attacker", att}, {"defender", def}}) do   -- PBG1: each step behind the crash guard
+			if pbg_on("describe_" .. sd[1]) then describe_char(out, sd[1], sd[2]) else out[#out + 1] = sd[1] .. ".describe=off (PBG1)" end
+		end
+		local kp = keyprobe_on()
+		for _, sd in ipairs({{"attacker", att}, {"defender", def}}) do
+			if not kp then
+				out[#out + 1] = sd[1] .. ".probe=off (twai_keyprobe_on.txt turns it on)"
+			elseif pbg_on("probe_" .. sd[1]) then
+				local okp, errp = pcall(probe_char, out, sd[1], sd[2])
+				if not okp then out[#out + 1] = sd[1] .. ".probe_err=" .. tostring(errp) end
+			else
+				out[#out + 1] = sd[1] .. ".probe=off (PBG1)"
+			end
+		end
 	end
-	describe_char(out, "context_character", obj(function() return context:character() end))
+	if pbg_on("context_character") then
+		describe_char(out, "context_character", obj(function() return context:character() end))
+	end
+	pbg_on("player_faction")
 	out[#out + 1] = "player_faction=" .. val(function()
 		local fl = get_scripting().game_interface:model():world():faction_list()
 		for i = 0, fl:num_items() - 1 do
@@ -388,6 +446,7 @@ local function write_prebattle(event, context)
 		end
 		return "nil"
 	end)
+	pbg_mark("")   -- PBG1: every step done
 	out[#out + 1] = "end"
 	local f = open("twai_prebattle.txt", "w")
 	if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
@@ -544,7 +603,8 @@ local function on_panel_closed()
 	log("callback PanelClosedCampaign" .. (ok and " registered" or (" failed: " .. tostring(err))))
 end
 
-log("twai_campaign3.lua loaded (version 3f 2026-12-15: prebattle only with a human faction, has_ guards (player report); "
+pbg_setup()   -- PBG1: a step that killed the game last time is turned off now (log line)
+log("twai_campaign3.lua loaded (version 3g 2026-12-18 PBG1: prebattle crash guard per step, key probe off by default; version 3f 2026-12-15: prebattle only with a human faction, has_ guards (player report); "
 	.. "version 3e 2026-11-29: GT1 pre-battle window of a loaded save; 3d RG2 write gap "
 	.. "per battle on " .. clock_name
 	.. (RG2_ON and "" or " (off: twai_rg2_off.txt)") .. "; 3c PB1 not fought mark, siege trigger, battle script 4f, keys "
