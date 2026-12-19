@@ -15,11 +15,19 @@ GAME_NAME = "Total War: Attila"
 GAME_SUBDIR = "Total War Attila"          # folder under <steam library>\steamapps\common
 GAME_EXE = "Attila.exe"
 PROCESS = "Attila"                        # process name without .exe (Get-Process)
-# ATT64: the attila64 build build "attila64 build". It lives in a subfolder of the game.
-GAME64_EXE = r"attila64\attila64.exe"      # relative to the game folder; the starter asks once whether to start it
+# Second builds of the game, each in its own subfolder of the game folder (twai_att64.py). The starter asks once per build
+# whether to start it. Paths are relative to the game folder; process names are without .exe.
+# ATT64: the attila64 build.
+GAME64_EXE = r"attila64\attila64.exe"      # the starter starts it directly (working folder = the exe's folder)
 PROCESS64 = "attila64"                    # its process name without .exe
-USED_MODS64 = r"attila64\mod_list.txt"     # its mod list (same format as used_mods.txt), relative to the game folder
-ATT64_ON = True                           # ATT64 switch: offer the second-build start and read its mod list (off: 32-bit only)
+USED_MODS64 = r"attila64\mod_list.txt"     # its mod list (same format as used_mods.txt)
+ATT64_ON = True                           # ATT64 switch: offer this build and read its mod list (off: the main game only)
+# ATTEE: the attila_ee build. Started with one extra argument, working folder = the exe's folder (<game>\attila_ee).
+GAMEEE_EXE = r"attila_ee\ATTILA_EE.exe"
+GAMEEE_ARGS = ("--no-launcher",)          # arguments of its start (one item per line in the CLI)
+PROCESSEE = "ATTILA_EE"                   # its process name without .exe
+USED_MODSEE = r"attila_ee\profiles\default\mods.script.txt"   # its mod list, UTF-8 (twai_paths.mod_list_text reads both formats)
+ATTEE_ON = True                           # ATTEE switch: offer this build and read its mod list
 STEAM_APP_ID = 325610
 APPDATA_SUB = "Attila"                    # %APPDATA%\The Creative Assembly\<APPDATA_SUB>
 PROMPT_GAME = "Total War: Attila (often with the mod Medieval Kingdoms 1212 AD)"   # game name in every Claude prompt

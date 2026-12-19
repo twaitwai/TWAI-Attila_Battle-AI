@@ -141,29 +141,41 @@ foreach ($ld in $logDirs) {
 
 $mitAnzeige = Read-Host "Show the display (invisible in fullscreen)? [y/N]"
 
-# ATT64: a second build of the game (twai_att64.py; Attila: "attila64 build" in <game>\attila64). Asked once and kept in
-# config.json; asked again with the start option --ask. The game has no second-build exe (Rome II): nothing is asked.
+# ATT64, ATTEE: second builds of the game (twai_att64.py; Attila: attila64 in <game>\attila64, attila_ee in <game>\attila_ee).
+# Asked once per build that is there and kept in config.json; asked again with the start option --ask. The first yes is
+# started (a kept yes is not asked again). The game has no second-build exe (Rome II): nothing is asked.
 $att64 = Join-Path $code "twai_att64.py"
-$use64 = $false; $procNames = @($gameProc); $ask64 = ($args -contains "--ask") -or ($args -contains "-ask")
+$use64 = $false; $sel = ""; $procNames = @($gameProc); $ask64 = ($args -contains "--ask") -or ($args -contains "-ask")
 if (Test-Path $att64) {
     $nm = @(& $py @pyPre $att64 names --game "$game" | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
     if ($nm.Count -gt 0) { $procNames = $nm }
-    $ca = @("choice", "--game", "$game"); if ($ask64) { $ca += "--ask" }
-    $ch = "$((& $py @pyPre $att64 @ca) | Select-Object -Last 1)".Trim()
-    if ($ch -eq "ask") {
-        $a64 = Read-Host "Second game build found (attila64). Start it? [Y/n]"
-        $ch = if ($a64 -in "n", "N", "no", "nein") { "no" } else { "yes" }
-        & $py @pyPre $att64 remember --value $ch | Out-Null
+    $la = @("list", "--game", "$game"); if ($ask64) { $la += "--ask" }
+    $builds = @(& $py @pyPre $att64 @la | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    foreach ($ln in $builds) {
+        $bp = $ln -split "\s+"
+        if ($bp.Count -lt 2 -or $bp[1] -eq "none") { continue }
+        $bid = $bp[0]; $ch = $bp[1]
+        if ($ch -eq "ask") {
+            if ($bid -eq "attila64") { $a64 = Read-Host "Second game build found (attila64). Start it? [Y/n]" }
+            else { $a64 = Read-Host "Another game build found ($bid). Start it? [Y/n]" }
+            $ch = if ($a64 -in "n", "N", "no", "nein") { "no" } else { "yes" }
+            & $py @pyPre $att64 remember --value $ch --build $bid | Out-Null
+        }
+        if ($ch -eq "yes") { $sel = $bid; break }
     }
-    $use64 = ($ch -eq "yes")
+    $use64 = ($sel -ne "")
 }
 
 $t0 = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()   # ATT64: launch time for the fresh-log test of twai_xdir pick
 $spec = @()
-if ($use64) { $spec = @(& $py @pyPre $att64 launch --game "$game" | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) }
+if ($use64) { $spec = @(& $py @pyPre $att64 launch --game "$game" --build $sel | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) }
 if ($spec.Count -ge 2) {
-    Write-Host "Starting the attila64 build: $($spec[0])" -ForegroundColor Cyan
-    Start-Process -FilePath $spec[0] -WorkingDirectory $spec[1]   # as its desktop shortcut does (no Steam URL)
+    Write-Host "Starting the $sel build: $($spec[0])" -ForegroundColor Cyan
+    if ($spec.Count -gt 2) {
+        Start-Process -FilePath $spec[0] -WorkingDirectory $spec[1] -ArgumentList @($spec[2..($spec.Count - 1)])   # as its desktop shortcut does (no Steam URL)
+    } else {
+        Start-Process -FilePath $spec[0] -WorkingDirectory $spec[1]
+    }
 } else {
     Start-Process "steam://rungameid/$gameApp"
 }

@@ -138,13 +138,15 @@ def _write_json(path, obj):
 
 
 def working_dirs(used_mods_path):
-    """add_working_directory "<dir>" lines of used_mods.txt (workshop folders)."""
+    """add_working_directory "<dir>" lines of used_mods.txt (workshop folders). ATTEE fix: folders inside a second game
+    build's own folder (attila64, attila_ee) are left out, so TWAI never opens that build's packs (licence rule)."""
     import re
     try:
-        with open(used_mods_path, "r", encoding="utf-8", errors="replace") as f:
-            return re.findall(r'add_working_directory\s+"([^"]+)"', f.read())
+        dirs = re.findall(r'add_working_directory\s+"([^"]+)"', P.mod_list_text(used_mods_path))   # ATTEE: both list formats
     except OSError:
         return []
+    own = ("attila64", "attila_ee")
+    return [d for d in dirs if not any(s.lower() in own for s in re.split(r"[\\/]+", d))]
 
 
 def resolve(game, name, wdirs, workshop):

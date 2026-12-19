@@ -45,7 +45,7 @@ GAME_DIRS = ("twai", "twai_karten", "twai_maps", "twai_packdump")
 DEV_MARKERS = ("CLAUDE.md", os.path.join("twai_dev", "docs", "STAND.md"))
 SANITY_FILE = os.path.join("twai_mod", "code", "twai_paths.py")
 GAME_EXE = GM.GAME_EXE   # the game process
-GAME_EXES = (GAME_EXE,) + ((GM.PROCESS64 + ".exe",) if getattr(GM, "PROCESS64", "") else ())   # ATT64: also the second build
+GAME_EXES = (GAME_EXE,) + tuple(getattr(GM, k) + ".exe" for k in ("PROCESS64", "PROCESSEE") if getattr(GM, k, ""))   # ATT64, ATTEE: also the second builds
 YES = ("j", "ja", "y", "yes")
 # top-level names of a TWAI folder (ZIP or git clone), lower case; also every name starting with "twai" (pack, picture,
 # a release zip). Hard-coded: a player PC may not have twai_release.py. Any other name keeps the folder (foreign content).
@@ -114,7 +114,7 @@ def dev_copy(root):
 
 
 def game_running(run=subprocess.run):
-    """True while a game process (GAME_EXE, or the second build of GAME_EXES: ATT64) runs. The 'no tasks' text is
+    """True while a game process (GAME_EXE, or a second build of GAME_EXES: ATT64, ATTEE) runs. The 'no tasks' text is
     localized, so only the image name counts. Only the process list is read: the second game build folder is never touched."""
     for exe in GAME_EXES:
         try:

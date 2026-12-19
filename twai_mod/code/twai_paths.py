@@ -142,22 +142,64 @@ def _used_mods64():
     return getattr(G, "USED_MODS64", "") or ""
 
 
-def used_mods_path(game):
-    """ATT64: the active mod list of the game folder: the newer of <game>\\used_mods.txt (32-bit launcher) and
-    <game>\\USED_MODS64 (second build), the plain used_mods.txt path when neither exists or there is no second-build list."""
-    p32 = os.path.join(game, USED_MODS_NAME)
-    rel = _used_mods64()
-    if not rel:
-        return p32
-    p64 = os.path.join(game, rel)
+def _used_modsee():
+    """ATTEE: relative path (under the game folder) of the mod list of the attila_ee build, "" when the game has none or the
+    switch ATTEE_ON is off."""
     try:
-        t32 = os.path.getmtime(p32) if os.path.isfile(p32) else None
-        t64 = os.path.getmtime(p64) if os.path.isfile(p64) else None
+        import twai_game as G
+    except ImportError:
+        return ""
+    if not getattr(G, "ATTEE_ON", True):
+        return ""
+    return getattr(G, "USED_MODSEE", "") or ""
+
+
+def used_mods_path(game):
+    """ATT64, ATTEE: the active mod list of the game folder: the newest of <game>\\used_mods.txt (main launcher) and the lists
+    of the second builds (USED_MODS64, USED_MODSEE), the plain used_mods.txt path when neither exists or there is no
+    second-build list. On equal times the earlier one of that order wins."""
+    p32 = os.path.join(game, USED_MODS_NAME)
+    cands = [os.path.join(game, rel) for rel in (_used_mods64(), _used_modsee()) if rel]
+    if not cands:
+        return p32
+    best, best_t = p32, None
+    try:
+        if os.path.isfile(p32):
+            best_t = os.path.getmtime(p32)
+        for p in cands:
+            if os.path.isfile(p):
+                t = os.path.getmtime(p)
+                if best_t is None or t > best_t:
+                    best, best_t = p, t
     except OSError:
         return p32
-    if t64 is not None and (t32 is None or t64 > t32):
-        return p64
-    return p32
+    return best
+
+
+def mod_list_text(path):
+    """ATTEE: the text of a mod list in the format the readers expect (lines like  mod "name.pack";  and
+    add_working_directory "dir";). Besides that format it accepts plain pack names, one per line (optionally quoted, with
+    a trailing ;, with or without a folder in front: the folder becomes a working directory). Blank lines and comment lines
+    (#, // or --) are dropped; other lines are ignored. UTF-8 with or without a BOM. Raises OSError like open()."""
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+        raw = f.read()
+    out = []
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", "//", "--")):
+            continue
+        if re.search(r'(?:^|;)\s*(?:mod|add_working_directory)\s+"', s):   # the vanilla format: kept as it is
+            out.append(s)
+            continue
+        s = re.sub(r"^mod\s+", "", s, flags=re.I).strip().rstrip(";").strip().strip('"').strip()
+        if not s.lower().endswith(".pack"):
+            continue
+        i = max(s.rfind("\\"), s.rfind("/"))
+        d, base = (s[:i], s[i + 1:]) if i >= 0 else ("", s)
+        if d:
+            out.append('add_working_directory "%s";' % d)
+        out.append('mod "%s";' % base)
+    return "\n".join(out) + "\n"
 
 
 def data_dir(game_dir):

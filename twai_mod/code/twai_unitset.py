@@ -30,8 +30,7 @@ def read_used_mods(game_dir):
     """Mod packs of used_mods.txt in load order (first = highest priority); None without the file."""
     game_dir = P.game_root(game_dir)   # XDIR1: exchange folder -> game folder
     try:
-        with open(P.used_mods_path(game_dir), "r", encoding="utf-8", errors="replace") as f:   # ATT64: newer of the two lists
-            txt = f.read()
+        txt = P.mod_list_text(P.used_mods_path(game_dir))   # ATT64, ATTEE: newest of the lists; plain pack names are accepted
     except OSError:
         return None
     return re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', txt, re.M)

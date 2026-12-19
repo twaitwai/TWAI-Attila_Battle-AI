@@ -228,8 +228,8 @@ KV_SHIP_WORDS = ("naval", "ship_", "boarding", "fire_damage", "projectile_incend
 
 def read_used_mods(path):
     """Mod packs of a used_mods.txt in load order (first line = highest priority)."""
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', f.read(), re.M)
+    import twai_paths as P   # ATTEE: both list formats (vanilla lines or plain pack names)
+    return re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', P.mod_list_text(path), re.M)
 
 
 def _game_pack_name(p):

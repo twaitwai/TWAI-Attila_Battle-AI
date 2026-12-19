@@ -98,7 +98,7 @@ check("07 CLI launch prints the exe and the working folder", len(lines) == 2 and
 A.GM = real_gm
 check("08 real twai_game: the second-build entry exists (Attila) or is absent (Rome II)",
       (has_real and real_gm.GAME64_EXE.lower().endswith("attila64.exe") and real_gm.PROCESS64 == "attila64"
-       and real_gm.USED_MODS64.lower().endswith("mod_list.txt") and A.process_names() == [real_gm.PROCESS, "attila64"])
+       and real_gm.USED_MODS64.lower().endswith("mod_list.txt") and A.process_names() == [real_gm.PROCESS, "attila64", real_gm.PROCESSEE])   # ATTEE: the third build too
       if has_real else (real_gm is None and A.process_names() == ["Rome2"]))
 
 # 13-20 exchange folder by a fresh twai_log.txt
