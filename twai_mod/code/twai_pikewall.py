@@ -194,6 +194,7 @@ def block_line(tac, st):
     for u in us:
         try:
             v = float((tac.db.get(u["type"]) or {}).get("speed_walk") or 0.0)
+            v *= LK._mod("twai_underfire").speed_k(tac, u)   # UF2b (GT-ATT-1812b): a mobile shield formation is slower
         except (TypeError, ValueError):
             v = 0.0
         if v > 0:

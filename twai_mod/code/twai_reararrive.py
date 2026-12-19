@@ -61,6 +61,14 @@ REAR1_TURN_DEG = 45.0      # owner 18.12.: a group's class is checked again when
 REAR1_TURN_S = 10          # owner 18.12.: ... and stayed turned at least this long (s)
 REAR1_FLANK_DEG = 45.0     # guessed (owner 18.12. "about 45 to 100"): from this angle on a group is beside him (flank)
 REAR1_GROUP_M = 150.0      # chosen (as GATHER1_CLUSTER_M): later arrivals this close to an arrived group join it
+REAR1W_ON = True           # GT-ATT-1812b (coordinator decision 18.12. on the owner's proposal "a variance window by how
+#                            important the part is for the force ratio"): the rear threshold by the group's share of the own
+#                            army value (twai_strength); False = the fixed REAR1_ANGLE_DEG
+REAR1_ANGLE_LO = 90.0      # coordinator 18.12.: a small part (share under REAR1_SHARE_LO) strikes alone from 90 deg on
+REAR1_ANGLE_MID = 100.0    # coordinator 18.12.: a middle part (REAR1_SHARE_LO to REAR1_SHARE_HI, both ends) from 100 deg
+REAR1_ANGLE_HI = 110.0     # coordinator 18.12.: a big part (share over REAR1_SHARE_HI) decides the battle: only from 110 deg
+REAR1_SHARE_LO = 0.25      # coordinator 18.12.
+REAR1_SHARE_HI = 0.5       # coordinator 18.12.
 REAR1_ARB_ON = True        # GT-ATT-1812 (owner 18.12.): REAR1 groups ask twai_arbclaim (class shape) and write the claim
 REAR1F_ON = True           # REAR1 flank (GT-ATT-1812, owner 18.12.: "attack the flank when it makes sense, otherwise go
 #                            to the main army"): a far late part beside him strikes his flank; False = today's path
@@ -213,6 +221,10 @@ def _classify(tac, s, new, own, foes):
         pp = (-ax[1], ax[0])
         half = max(abs((e["x"] - ec[0]) * pp[0] + (e["z"] - ec[1]) * pp[1]) for e in foot)
     rear, front, past, byang = [], [], [], []
+    deg, share = REAR1_ANGLE_DEG, None
+    if face is not None and REAR1W_ON:   # GT-ATT-1812b: the group's share after these arrivals join it
+        g0 = _near_grp(s, own, _cent(new))
+        deg, share = rear_deg(tac, own, (g0["ids"] if g0 else set()) | {u["id"] for u in new})
     for u in new:
         box = False
         if D >= 1.0:
@@ -220,7 +232,7 @@ def _classify(tac, s, new, own, foes):
             along, side = dx * ax[0] + dz * ax[1], dx * pp[0] + dz * pp[1]
             box = along >= D + REAR1_BEHIND_M and abs(side) <= half + REAR1_SIDE_M
         ang = _angle(face, ec, _p(u))
-        if box or (ang is not None and ang >= REAR1_ANGLE_DEG):
+        if box or (ang is not None and ang >= deg):
             s["kind"][u["id"]] = "rear"
             rear.append(u["id"])
             past.append((along - D) if box else 0.0)
@@ -233,17 +245,15 @@ def _classify(tac, s, new, own, foes):
     if face is not None:   # REAR1 angle: the arrivals join an arrived group near them, else they are a new group
         c = _cent(new)
         a = _angle(face, ec, c)
-        cls = "rear" if len(rear) >= len(front) else _cls(a) if a is not None else "front"
-        byid = {u["id"]: u for u in own}
+        cls = "rear" if len(rear) >= len(front) else _cls(a, deg) if a is not None else "front"
         grp = s.setdefault("grp", {})
-        g = next((g for k, g in sorted(grp.items()) if k != "main" and any(
-            x in byid and math.hypot(byid[x]["x"] - c[0], byid[x]["z"] - c[1]) <= REAR1_GROUP_M for x in g["ids"])), None)
+        g = _near_grp(s, own, c)
         if g is None:
             g = grp["arr:" + min(u["id"] for u in new)] = {"ids": set(), "cls": cls, "f0": face[1], "t": None,
                                                           "struck": False}
         g["ids"] |= {u["id"] for u in new}
         if a is not None:
-            tac.log("REAR1 angle: %s %d deg -> %s" % (_ids(u["id"] for u in new), round(a), cls))
+            tac.log("REAR1 angle: %s %d deg -> %s%s" % (_ids(u["id"] for u in new), round(a), cls, _wtxt(deg, share)))
     if rear:
         c = _cent(u for u in new if u["id"] in rear)
         if byang and len(byang) == len(rear):
@@ -307,9 +317,44 @@ def _plain(tac):
         return False
 
 
-def _cls(a):
-    """REAR1 angle class of an angle in degrees (owner 18.12.): rear, flank or front."""
-    return "rear" if a >= REAR1_ANGLE_DEG else "flank" if a >= REAR1_FLANK_DEG else "front"
+def _cls(a, deg=None):
+    """REAR1 angle class of an angle in degrees (owner 18.12.): rear, flank or front. deg: the rear threshold
+    (GT-ATT-1812b rear_deg; None: the fixed REAR1_ANGLE_DEG). The flank threshold stays REAR1_FLANK_DEG."""
+    return "rear" if a >= (REAR1_ANGLE_DEG if deg is None else deg) else "flank" if a >= REAR1_FLANK_DEG else "front"
+
+
+def _near_grp(s, own, c):
+    """REAR1 angle: the arrived group (not the start army) with a unit within REAR1_GROUP_M of the point c, or None."""
+    byid = {u["id"]: u for u in own}
+    return next((g for k, g in sorted((s.get("grp") or {}).items()) if k != "main" and any(
+        x in byid and math.hypot(byid[x]["x"] - c[0], byid[x]["z"] - c[1]) <= REAR1_GROUP_M for x in g["ids"])), None)
+
+
+def rear_deg(tac, own, ids):
+    """GT-ATT-1812b (REAR1W): (rear threshold in degrees, share) of the group ids. share = its value / the value of all
+    own land units (twai_strength.unit_value, not routing). Under REAR1_SHARE_LO: REAR1_ANGLE_LO; from REAR1_SHARE_LO to
+    REAR1_SHARE_HI (both ends): REAR1_ANGLE_MID; over REAR1_SHARE_HI: REAR1_ANGLE_HI. A big part decides the battle, so
+    it strikes alone only when it is clearly behind him. Switch off or no value: (REAR1_ANGLE_DEG, None). Never raises."""
+    if not REAR1W_ON:
+        return REAR1_ANGLE_DEG, None
+    try:
+        import twai_strength as STR
+        live = [u for u in own if u.get("kind") != "ship" and not u.get("routing") and (u.get("men") or 0) > 0]
+        tot = sum(STR.unit_value(tac, u) for u in live)
+        part = sum(STR.unit_value(tac, u) for u in live if u["id"] in ids)
+        if tot <= 0:
+            return REAR1_ANGLE_DEG, None
+        share = part / tot
+        deg = REAR1_ANGLE_LO if share < REAR1_SHARE_LO else REAR1_ANGLE_HI if share > REAR1_SHARE_HI \
+            else REAR1_ANGLE_MID
+        return deg, share
+    except Exception:  # noqa: BLE001
+        return REAR1_ANGLE_DEG, None
+
+
+def _wtxt(deg, share):
+    """The REAR1W part of a "REAR1 angle:" log line (empty with the switch off)."""
+    return "" if share is None else " (share %.2f, rear from %d deg)" % (share, round(deg))
 
 
 def _angles(tac, st, s, own, foes):
@@ -345,12 +390,13 @@ def _angles(tac, st, s, own, foes):
         a = _angle(face, ec, _cent(us))
         if a is None:
             continue
-        new = _cls(a)
+        deg, share = rear_deg(tac, own, g["ids"])   # GT-ATT-1812b: the rear threshold by the group's share
+        new = _cls(a, deg)
         if new == g["cls"]:
             continue
         old, g["cls"] = g["cls"], new
-        tac.log("REAR1 angle: %s %d deg -> %s (his facing turned, was %s)" % (
-            "the start army" if gid == "main" else _ids(g["ids"]), round(a), new, old))
+        tac.log("REAR1 angle: %s %d deg -> %s (his facing turned, was %s)%s" % (
+            "the start army" if gid == "main" else _ids(g["ids"]), round(a), new, old, _wtxt(deg, share)))
         if gid == "main":
             g["blk"] = None   # a new block attack may be given
             continue

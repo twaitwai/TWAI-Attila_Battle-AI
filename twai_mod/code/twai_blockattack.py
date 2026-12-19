@@ -33,6 +33,9 @@ depth of a running block attack, or None), `_battle` takes that depth for the wa
   battle given up, a live exit, emergency or safety claim of another writer, or a free enemy shock rider within
   BA1_CAV_M at its flank or rear ends that member's directive at once ("BA1: safety first, ..."); the hold keeps the
   attack only against lower jobs (line re-slotting, role defaults).
+  GT-ATT-1812b (twai_standoff.SO1F_ON): a block attack the stand-off started (why "SO1 ..." or "CMD6b ...") uses a front
+  window of max(BA1_FRONT_M, SO1_MAX_M) (reach): his foot 250 to 300 m away under fire no longer runs the stand-off clock
+  without an attack. Claude's directives and every other use keep BA1_FRONT_M.
 Field only (twai_linekeep.gate through twai_pikewall), never raises. Switch BA1_ON.
 """
 import twai_linekeep as LK
@@ -81,9 +84,30 @@ def running(tac, st):
     return bool(BA1_ON and m and m.get("rec") and m["rec"].get("tick") == _now(st))
 
 
-def front(tac, foes, members):
+SO1_TAGS = ("SO1 ", "CMD6b ")   # GT-ATT-1812b: the "why" of a block attack the stand-off started (SO1, CMD6b's advance)
+
+
+def reach(dirs=None, ids=()):
+    """GT-ATT-1812b (SO1F_ON): the depth of the front window. A block attack the stand-off started (SO1 or CMD6b's
+    stand-off advance; dirs None: the caller is SO1 itself) sees as far as the stand-off, max(BA1_FRONT_M, SO1_MAX_M);
+    Claude's directives and every other BA1 use keep BA1_FRONT_M (an attack at his foot 280 m away under fire is no
+    longer dropped). Never raises."""
+    try:
+        SO = LK._mod("twai_standoff")
+        if not SO.SO1F_ON:
+            return BA1_FRONT_M
+        if dirs is not None and not any(str(((dirs.get(x) or (None,))[0] or {}).get("why") or "").startswith(SO1_TAGS)
+                                        for x in ids):
+            return BA1_FRONT_M
+        return max(BA1_FRONT_M, float(SO.SO1_MAX_M))
+    except Exception:  # noqa: BLE001
+        return BA1_FRONT_M
+
+
+def front(tac, foes, members, depth=None):
     """Enemy foot in front of the block (members): laterally within its frontage, from CONTACT behind its rearmost
-    member to BA1_FRONT_M beyond it, not routing; nearest along fwd first."""
+    member to BA1_FRONT_M (depth: GT-ATT-1812b reach) beyond it, not routing; nearest along fwd first."""
+    depth = BA1_FRONT_M if depth is None else depth
     fwd, lat = LK.axes(tac)
     a = tuple(getattr(tac, "anchor", None) or (0.0, 0.0))
     lo_of = lambda u: LK.dot((u["x"] - a[0], u["z"] - a[1]), lat)   # noqa: E731
@@ -96,7 +120,7 @@ def front(tac, foes, members):
         if e.get("routing") or not LK.foot(tac, e):
             continue
         le, pe, we = lo_of(e), LK.dot(LK.p_(e), fwd), LK.width(e) / 2.0
-        if le + we >= lo and le - we <= hi and base - c <= pe <= base + BA1_FRONT_M:
+        if le + we >= lo and le - we <= hi and base - c <= pe <= base + depth:
             out.append(e)
     return sorted(out, key=lambda e: (LK.dot(LK.p_(e), fwd), e["id"]))
 
@@ -183,7 +207,7 @@ def _update(tac, st, foes, members, melee_ids):
         m["rec"] = None
         LK.say(tac, m["said"], "contact", keys, "BA1: block in contact: normal block fight")
         return None
-    ahead = front(tac, foes, members)
+    ahead = front(tac, foes, members, reach(dirs, live))   # GT-ATT-1812b: a stand-off attack sees as far as SO1
     if not ahead and BA1_HOLD_ON and rec is not None and rec.get("depth") is not None and live \
             and now - rec.get("seen", now) <= BA1_GRACE_S:
         # GT-ATT-1812: a running attack loses its front for a moment (frontage or depth window at the edge): it walks on
