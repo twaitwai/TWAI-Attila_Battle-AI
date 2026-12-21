@@ -150,7 +150,7 @@ bad = [w for w in ("WriteProcessMemory", "VM_WRITE", "VM_OPERATION", "VirtualPro
 opens = [ln for ln in src.splitlines() if "OpenProcess(" in ln]
 check("read only: no write API named, OpenProcess only with READ_ACCESS 0x0410",
       not bad and FM.READ_ACCESS == 0x0410 and opens and all("READ_ACCESS" in ln for ln in opens), (bad, opens))
-check("module at most 410 lines (ATT7: +10 for the layout per game)", src.count("\n") <= 410, src.count("\n"))
+check("module at most 421 lines (ATT7: +10 for the layout per game, DPL4: +11 for the deployables reader and the build guard)", src.count("\n") <= 421, src.count("\n"))
 
 e = Env(world(ts=0x5E000000))
 d = e.step()

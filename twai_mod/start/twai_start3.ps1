@@ -155,9 +155,10 @@ if (Test-Path $att64) {
         $bp = $ln -split "\s+"
         if ($bp.Count -lt 2 -or $bp[1] -eq "none") { continue }
         $bid = $bp[0]; $ch = $bp[1]
-        if ($ch -eq "ask") {
-            if ($bid -eq "attila64") { $a64 = Read-Host "Second game build found (attila64). Start it? [Y/n]" }
-            else { $a64 = Read-Host "Another game build found ($bid). Start it? [Y/n]" }
+        if ($ch -eq "ask" -and -not $ask64) {   # owner 21.12.: an installed second build is used without a question
+            $ch = "yes"; & $py @pyPre $att64 remember --value $ch --build $bid | Out-Null
+        } elseif ($ch -eq "ask") {   # start option --ask: the old question
+            $a64 = Read-Host "Game build $bid found. Start it? [Y/n]"
             $ch = if ($a64 -in "n", "N", "no", "nein") { "no" } else { "yes" }
             & $py @pyPre $att64 remember --value $ch --build $bid | Out-Null
         }
@@ -204,7 +205,7 @@ if ($p) {
     $ter = Start-Process $py -ArgumentList $terArgs -WindowStyle Minimized -PassThru
     # FM1b: fatigue reader from game memory, elevated (UAC prompt). It ends by itself when the game ends. only with the game folder (XDIR1).
     # ATT2: its offsets are Rome II only: skipped while MEMREAD_ON is off in twai_game.py (the fatigue calculation is used).
-    if ($memRead -and $xd -eq $game) {
+    if ($memRead -and $xd -eq $game -and -not $use64) {   # DPL4: the memory readers run only with the main game exe
         try {
             Start-Process $py -Verb RunAs -WindowStyle Minimized -ErrorAction Stop -ArgumentList ($pyPre + @("`"$code\twai_fatmem.py`"", "--dir", "`"$game`""))
         } catch {

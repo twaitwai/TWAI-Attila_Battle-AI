@@ -16,6 +16,7 @@ import twai_game as GM   # ATT2: exe name from the game module
 import twai_memlayout as ML   # ATT7: soldier and unit layout per game
 import twai_formmem as FMM   # FORM1: "form" per unit once the formation offset is known
 import twai_moralemem as MM   # MOR1: "morale" per unit once the offset is known, probe file (config mor1_probe)
+import twai_dplmem as DPL   # DPL3b: deployables reader thread (layout per game: no_layout for Attila)
 import twai_paths
 
 _R2 = ML.LAYOUTS["rome2"]                # ATT7: the Rome II layout; FatMem reads its own layout dict (self.L)
@@ -25,7 +26,7 @@ SWEEP_EVERY, LOSS_LIMIT = 60.0, 0.2      # sweep period in a battle; lost share 
 BATTLE_AGE = 5.0                         # state file younger than this (s): battle active
 SUMMARY_EVERY, LOG_KEEP, WAIT_GAME = 60.0, 2000, 900
 OUT_NAME, LOG_NAME, STATE_NAME = "twai_fatigue_mem.json", "twai_fatmem_log.txt", "twai_state.txt"
-LAYOUT = (O_UNIT, O_LIVE, O_DEADBYTE)     # soldier fields for MOR1 and FORM1
+LAYOUT, FOUND = (O_UNIT, O_LIVE, O_DEADBYTE), [GM.GAME_EXE]   # soldier fields for MOR1 and FORM1; ATTB: exe found
 PROCESS_QUERY_INFORMATION, PROCESS_VM_READ = 0x0400, 0x0010
 READ_ACCESS = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ     # the only access this module asks for
 MEM_COMMIT, MEM_PRIVATE, PAGE_GUARD, RW_PROTECT = 0x1000, 0x20000, 0x100, 0x04 | 0x08 | 0x40 | 0x80
@@ -54,7 +55,7 @@ class Game:
         k.ReadProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                                         ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
         k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
-        self.pid = pid
+        self.pid, self.flag = pid, 0x01          # ATTB: module list filter (twai_memlayout.list_flag)
         self.h = k.OpenProcess(READ_ACCESS, False, pid)
         if not self.h:
             err = ctypes.get_last_error()
@@ -74,7 +75,7 @@ class Game:
         return out
 
     def modules(self):
-        """32-bit modules of the game (WOW64 list) with PE date."""
+        """Modules of the game with PE date (filter self.flag: 0x01 WOW64 list, 0x03 all)."""
         ps = ctypes.WinDLL("psapi", use_last_error=True)
         ps.EnumProcessModulesEx.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_ulong,
                                             ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong]
@@ -82,8 +83,8 @@ class Game:
         ps.GetModuleInformation.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(MODINFO),
                                             ctypes.c_ulong]
         arr, need = (ctypes.c_void_p * 4096)(), ctypes.c_ulong(0)
-        if not ps.EnumProcessModulesEx(self.h, arr, ctypes.sizeof(arr), ctypes.byref(need), 0x01):
-            return []                            # 0x01 = LIST_MODULES_32BIT
+        if not ps.EnumProcessModulesEx(self.h, arr, ctypes.sizeof(arr), ctypes.byref(need), self.flag):
+            return []
         out = []
         for hmod in arr[:min(need.value // ctypes.sizeof(ctypes.c_void_p), len(arr))]:
             if not hmod:
@@ -106,13 +107,21 @@ class Game:
 
 
 def find_pid(exe=GM.GAME_EXE):
-    txt = subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s" % exe, "/FO", "CSV", "/NH"],
-                         capture_output=True).stdout.decode("latin-1")   # console code page, not UTF-8
-    for line in txt.splitlines():
-        parts = [p.strip('"') for p in line.split('","')]
-        if len(parts) > 1 and parts[0].lower() == exe.lower():
-            return int(parts[1])
+    """pid of exe; for the main exe also of the allowed builds (ML.exes). FOUND[0] = the exe found."""
+    for name in (ML.exes() if exe == GM.GAME_EXE else [exe]):
+        txt = "" if refuse64(name) else subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s" % name, "/FO", "CSV",
+                                                        "/NH"], capture_output=True).stdout.decode("latin-1")
+        for line in txt.splitlines():            # console code page, not UTF-8
+            parts = [p.strip('"') for p in line.split('","')]
+            if len(parts) > 1 and parts[0].lower() == name.lower():
+                FOUND[0] = name
+                return int(parts[1])
     return None
+
+
+def refuse64(exe):
+    """True for a further build of the game without a trusted layout (twai_memlayout.allowed)."""
+    return not ML.allowed(exe)
 
 
 def parse_pe(src, base):
@@ -126,24 +135,21 @@ def parse_pe(src, base):
     return struct.unpack_from("<I", head, pe + 8)[0]
 
 
-def sweep_objects(src, value):
-    """Addresses of every aligned uint32 equal to value in the RW regions (numpy, chunked)."""
+def sweep_objects(src, value, width=4):
+    """Addresses of every aligned pointer (width 4 or 8 bytes) equal to value in the RW regions (numpy, chunked)."""
     import numpy as np
     hits = set()
     for b, s in src.regions():
         for o in range(0, s, CHUNK):
-            addr, n = b + o, min(CHUNK, s - o)
-            data = src.read(addr, n)
-            if data is None or len(data) != n:
-                continue
-            idx = np.nonzero(np.frombuffer(data, "<u4", n // 4) == np.uint32(value))[0]
-            hits.update(int(addr + 4 * int(i)) for i in idx)
+            for addr, data in ML.read_parts(src, b + o, min(CHUNK, s - o)):   # a bad page loses only itself
+                idx = np.nonzero(np.frombuffer(data, "<u%d" % width, len(data) // width) == value)[0]
+                hits.update(int(addr + width * int(i)) for i in idx)
     return sorted(hits)
 
 
 # ---------------------------------------------------------------- core (testable with a fake memory)
-def u32(data, off):
-    return struct.unpack_from("<I", data, off)[0]
+def u32(data, off, width=4):
+    return struct.unpack_from("<Q" if width == 8 else "<I", data, off)[0]
 
 
 def make_doc(status, msg, interval, dll_ts=None, sweep_time=None, sweep_s=None, objects=0, units=None):
@@ -161,7 +167,7 @@ class FatMem:
         self.live = LAYOUT if layout is None else ML.live_tuple(layout)       # Rome II: the old 3-tuple
         self.log = log or (lambda line: None)
         self.base = self.dll_ts = self.sweep_time = self.sweep_s = None
-        self.dll_ok, self.known, self.sweeps, self.bad = False, [], 0, set()
+        self.dll_ok, self.known, self.sweeps, self.bad, self.pw = False, [], 0, set(), ML.ptr(self.L)
 
     def doc(self, status, msg, units=None):
         return make_doc(status, msg, self.interval, self.dll_ts or self.L["dll_ts"], self.sweep_time, self.sweep_s,
@@ -169,17 +175,17 @@ class FatMem:
 
     def check_dll(self):
         """(status, msg). 'ok' only for the known build."""
-        m, L = next((m for m in self.src.modules() if m["name"].lower() == self.L["dll"]), None), self.L
+        m, L = ML.find_module(self.src, self.L), self.L   # ATTB: module list, or locate() for a further build
         if m is None:                            # logged once by the status change in loop()
-            return "no_game", "game is starting, Empire.Retail.dll not loaded yet"
+            return "no_game", "game is starting, %s not loaded yet" % ML.title(L)
         self.base, self.dll_ts = m["base"], m["ts"]
         if m["ts"] != L["dll_ts"]:
             found = "unknown" if m["ts"] is None else "0x%08x" % m["ts"]
-            return "wrong_dll", ("Empire.Retail.dll date %s, expected 0x%08x. Offsets unknown for this build."
-                                 % (found, L["dll_ts"]))
-        self.svt, self.uvt = (self.base + L["soldier_vt"]) & 0xFFFFFFFF, (self.base + L["unit_vt"]) & 0xFFFFFFFF
+            return "wrong_dll", ("%s date %s, expected 0x%08x. Offsets unknown for this build."
+                                 % (ML.title(L), found, L["dll_ts"]))
+        self.svt, self.uvt = (self.base + L["soldier_vt"]) & ML.ptr_mask(L), (self.base + L["unit_vt"]) & ML.ptr_mask(L)
         self.dll_ok = True
-        return "ok", "Empire.Retail.dll 0x%08x at 0x%x" % (L["dll_ts"], self.base)
+        return "ok", "%s 0x%08x at 0x%x" % (ML.title(L), L["dll_ts"], self.base)
 
     def battle(self, now):
         m = self.state_mtime()
@@ -187,7 +193,7 @@ class FatMem:
 
     def sweep(self):
         t0 = time.perf_counter()
-        self.known = sweep_objects(self.src, self.svt)
+        self.known = sorted(set(self.known).union(sweep_objects(self.src, self.svt, self.pw)))   # read_objects checks all
         self.sweep_s, self.sweep_time = round(time.perf_counter() - t0, 2), float(self.clock())
         self.sweeps += 1
 
@@ -196,7 +202,7 @@ class FatMem:
         keep, objs, size = [], [], self.L["obj_size"]
         for a in self.known:
             d = self.src.read(a, size)
-            if d is not None and len(d) == size and u32(d, 0) == self.svt:
+            if d is not None and len(d) == size and u32(d, 0, self.pw) == self.svt:
                 keep.append(a)
                 objs.append(d)
         lost, self.known = len(self.known) - len(keep), keep
@@ -210,11 +216,11 @@ class FatMem:
     def units(self, objs):
         L, groups, o_pos = self.L, {}, self.L["o_pos"]
         for d in objs:
-            groups.setdefault(u32(d, L["o_unit"]), []).append(d)
+            groups.setdefault(u32(d, L["o_unit"], self.pw), []).append(d)
         out = []
         for ptr, g in sorted(groups.items()):
-            head, tail = self.src.read(ptr, 4), self.src.read(ptr + L["u_level"], 8)   # level, then points (+4)
-            if head is None or tail is None or u32(head, 0) != self.uvt:
+            head, tail = self.src.read(ptr, self.pw), self.src.read(ptr + L["u_level"], 8)   # level, then points (+4)
+            if head is None or tail is None or u32(head, 0, self.pw) != self.uvt:
                 self.drop_once(ptr, "no unit vtable")
                 continue
             level, pts = struct.unpack("<ii", tail)
@@ -352,10 +358,11 @@ def main(argv=None):
     interval = max(1, args.interval)
     game = args.dir or twai_paths.game_dir()
     if not game or not os.path.isdir(game):
-        print("Game folder not found. Use --dir.")
-        return 1
+        return print("Game folder not found. Use --dir.") or 1
     out, state = os.path.join(game, OUT_NAME), os.path.join(game, STATE_NAME)
     log = Log(os.path.join(game, LOG_NAME))
+    if refuse64(GM.GAME_EXE):
+        return log("refused: %s is a second build, no memory reading" % GM.GAME_EXE) or 0
 
     def status(st, msg):
         print(msg)
@@ -363,16 +370,14 @@ def main(argv=None):
         write_json(out, make_doc(st, msg, interval), time.time(), log)
 
     layout, lay_status, lay_msg = ML.select(args.game, args.candidates, MM, FMM)   # ATT7: before the game search
-    if layout is None:
+    if layout is None and ML.exes() == [GM.GAME_EXE]:   # ATTB: else a build with a trusted layout may still come
         return status("no_layout", "%s. Exit." % lay_msg) or 0
     if struct.calcsize("P") != 8:
-        status("error", "64-bit Python is needed to read the game memory.")
-        return 1
+        return status("error", "64-bit Python is needed to read the game memory.") or 1
     try:
         import numpy  # noqa: F401
     except ImportError:
-        status("error", "numpy is missing. Install it with: python -m pip install numpy")
-        return 1
+        return status("error", "numpy is missing. Install it with: python -m pip install numpy") or 1
     wait = 0 if args.once else max(0, args.wait)
     t_end, pid = time.time() + wait, find_pid()
     if pid is None:
@@ -384,14 +389,16 @@ def main(argv=None):
         time.sleep(5)
         write_json(out, make_doc("no_game", "Waiting for %s." % GM.GAME_EXE, interval), time.time(), log)
         pid = find_pid()
+    if FOUND[0] != GM.GAME_EXE:                  # ATTB: a further build with its own trusted layout
+        layout, lay_status, lay_msg = ML.select(ML.build_of(FOUND[0]), args.candidates, MM, FMM)
+    if layout is None:
+        return status("no_layout", "%s. Exit." % lay_msg) or 0
     try:
         src = Game(pid)
+        src.flag = ML.list_flag(layout)
     except OSError as e:
-        if e.errno == 5:
-            status("error", "Cannot open %s (error 5). Please start as administrator." % GM.GAME_EXE)
-        else:
-            status("error", "Cannot open %s (%s)." % (GM.GAME_EXE, e))
-        return 1
+        return status("error", "Cannot open %s (error 5). Please start as administrator." % GM.GAME_EXE if e.errno == 5
+                      else "Cannot open %s (%s)." % (GM.GAME_EXE, e)) or 1
 
     def mtime():                                 # --battle: manual test without the Lua bridge
         return time.time() if args.battle else (os.path.getmtime(state) if os.path.exists(state) else None)
@@ -399,6 +406,7 @@ def main(argv=None):
     core = FatMem(src, time.time, mtime, log, interval, layout, lay_status)
     log(lay_msg)
     MM.attach(core, game, log)                   # MOR1: probe on (config.json mor1_probe) -> core.probe, 1 s
+    DPL.attach(core, game, log, layout_game=ML.build_of(FOUND[0]) or args.game)   # DPL3b reader thread
     core.check_dll()                            # only for the start line; the loop repeats it and reports
     date = "unknown" if core.dll_ts is None else "0x%08x" % core.dll_ts
     log("start: pid %d, dll date %s, interval %d s" % (pid, date, interval))

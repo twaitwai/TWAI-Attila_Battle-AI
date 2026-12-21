@@ -27,6 +27,7 @@ FORM1_SPACE = "u"           # "u": offset from the unit pointer, "s": in the sol
 FORM1_OFFSET = 0x49c        # 02.12.: twai_formprobe.py on G-MOR1 session 20261201_000321: bit 0 flipped at 20 of 20 phalanx toggles (8 units), never without one; twin u+0x4dc; G-FORM1 confirms
 FORM1_KIND = "bit"          # "byte" (u8), "bit" (bit FORM1_BIT of the byte at FORM1_OFFSET), "i32"
 FORM1_BIT = 0
+PTR_FMT = "<I"              # ATTB: format of the unit pointer in a soldier object (twai_memlayout.ptr_fmt)
 FORM1_ON_VALUES = (1,)      # raw values that mean "in formation" (bit: (1,) or (0,))
 FORM1_OFF_VALUES = (0,)     # raw values that mean "not in formation"; one list empty: every other value is the other
 FORM1_SETTLE_S = 2.0        # a reading counts only when the file was written this long after TWAI saw its own toggle
@@ -81,7 +82,7 @@ def helper_step(core, now, units, objs, layout):
         if FORM1_SPACE == "s":
             for d in objs:
                 if struct.unpack_from("<I", d, o_live)[0] != 0 and not d[o_dead] & dead_mask:
-                    men.setdefault(struct.unpack_from("<I", d, o_unit)[0], []).append(d)
+                    men.setdefault(struct.unpack_from(PTR_FMT, d, o_unit)[0], []).append(d)
         for u in units:
             try:
                 p = int(str(u["ptr"]), 16)

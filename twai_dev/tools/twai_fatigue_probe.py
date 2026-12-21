@@ -995,16 +995,20 @@ class FindSession:
 
 
 # ---- sweep
-def sweep_objects(src, value, vt_off):
-    """Object starts (hit - vt_off) of every aligned dword equal to value in the RW chunks."""
+def sweep_objects(src, value, vt_off, width=4):
+    """Object starts (hit - vt_off) of every aligned pointer (width 4 or 8 bytes) equal to value in the RW chunks."""
     np = _np()
-    hits = set()
-    for addr, n in src.chunks():
+    hits, todo = set(), list(src.chunks())
+    while todo:
+        addr, n = todo.pop()
         data = src.read(addr, n)
         if data is None or len(data) != n:
+            if n > 4096:                         # a failed read again in halves: a bad page loses only itself
+                half = max(4096, n // 2 // 4096 * 4096)
+                todo += [(addr, half), (addr + half, n - half)]
             continue
-        idx = np.nonzero(np.frombuffer(data, "<u4", n // 4) == np.uint32(value))[0]
-        hits.update(int(addr + 4 * int(i) - vt_off) for i in idx)
+        idx = np.nonzero(np.frombuffer(data, "<u%d" % width, n // width) == value)[0]
+        hits.update(int(addr + width * int(i) - vt_off) for i in idx)
     return sorted(hits)
 
 

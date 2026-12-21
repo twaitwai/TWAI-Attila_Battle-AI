@@ -231,9 +231,9 @@ except (OSError, subprocess.SubprocessError):
     out = "no powershell"
 with open(ps1, encoding="utf-8", errors="replace") as f:
     sc = f.read()
-check("25 starter: parses clean; asks per build (list, --build, both prompts); first yes wins; passes the start arguments",
+check("25 starter: parses clean; per build (list, --build), no question without --ask; first yes wins; passes the start arguments",
       (out == "no powershell" or out.endswith("errors: 0")) and "att64 @la" in sc and "--build $bid" in sc and "--build $sel" in sc
-      and "Second game build found (attila64). Start it? [Y/n]" in sc and "Another game build found ($bid). Start it? [Y/n]" in sc
+      and '$ch -eq "ask" -and -not $ask64' in sc and "Game build $bid found. Start it? [Y/n]" in sc
       and "-ArgumentList @($spec[2..($spec.Count - 1)])" in sc, out)
 
 import twai_autobuild as AB   # noqa: E402

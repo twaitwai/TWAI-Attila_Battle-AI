@@ -52,7 +52,7 @@ Field battles, sieges (attack and defence, street fights), village battles, fort
 
 - TWAI is a hobby project in active development. Many features are new and still in game tests.
 - It commands the AI army of a campaign battle. It does not play the campaign map.
-- The Attila port is new: tested in field and village battles, other battle kinds wait for more game tests. Tested mod: MK1212. Unit data is built on your PC from the installed packs. Memory readers (fatigue, morale) are off. 64 bit friendly: TWAI finds the game build in the `attila64` folder and asks once which one to start. City and camp maps are built on your PC at install from the game and your mods.
+- The Attila port is new: tested in field and village battles, other battle kinds wait for more game tests. Tested mod: MK1212. Unit data is built on your PC from the installed packs. Memory readers (fatigue, morale) are off. 64 bit friendly: TWAI finds the game build in the `attila64` folder and starts it by itself. City and camp maps are built on your PC at install from the game and your mods.
 - Levels 2 and 3 use your Claude usage limits.
 
 ## Full guide

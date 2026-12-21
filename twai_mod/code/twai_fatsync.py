@@ -48,6 +48,10 @@ TRANSFORMS = (
 )
 _TF = dict(TRANSFORMS)
 
+TH_KEYS = ("fresh", "active", "winded", "tired", "very_tired", "exhausted")   # _kv_fatigue rows threshold_<key>
+KV_OVERRIDE = None          # tests: {key: value} instead of the _kv_fatigue rows of the packs ({}: the DeI steps)
+_TH = None                  # thresholds() of this run
+
 _ACTIVE = None              # the Sync object used last (for measured())
 
 
@@ -59,12 +63,32 @@ def _num(v):
     return v if math.isfinite(v) else None
 
 
-def _consts():
-    """(DeI points per record point, DeI points per level, labels) from twai_fatigue."""
+def _labels():
     import twai_fatigue as FA
-    per_level = FA.DEI_EXHAUSTED / 5.0          # 18000 DeI points per level
-    per_point = per_level / 20.0                # 20 record points per level -> 900
-    return per_point, per_level, FA.LABELS
+    return FA.LABELS
+
+
+def thresholds():
+    """Points at which the fatigue levels 0..5 begin: the threshold_ rows of _kv_fatigue in the active load order (uneven
+    and different per mod), read once; else the even DeI steps of twai_fatigue (18000 points per level)."""
+    global _TH
+    if _TH is None:
+        import twai_fatigue as FA
+        import twai_moralemem as MM
+        kv = KV_OVERRIDE if KV_OVERRIDE is not None else MM.kv_rows("_kv_fatigue_tables", "threshold_")
+        th = [_num(kv.get("threshold_" + k)) for k in TH_KEYS]
+        ok = None not in th and all(a < b for a, b in zip(th, th[1:]))
+        _TH = tuple(th) if ok else tuple(FA.DEI_EXHAUSTED / 5.0 * i for i in range(6))
+    return _TH
+
+
+def level_at(pts):
+    """Fatigue level 0.0..5.0 of game points: whole at a threshold, linear between two of them."""
+    th = thresholds()
+    for i in range(5):
+        if pts < th[i + 1]:
+            return max(0.0, i + (pts - th[i]) / (th[i + 1] - th[i]))
+    return 5.0
 
 
 def file_path():
@@ -258,7 +282,7 @@ class Sync:
         return None
 
     def _apply(self, fatigue, tac, st, fus):
-        per_point, per_level, labels = _consts()
+        labels = _labels()
         sus = state_units(fatigue, st)
         m = self._pick(tac, sus, fus)
         if not m:
@@ -276,10 +300,10 @@ class Sync:
             calc = None
             if rec is not None:
                 calc = rec.pts
-                rec.pts = max(0.0, min(100.0, e["pts"] / per_point))
+                rec.pts = 20.0 * level_at(e["pts"])   # 20 record points per level
             lvl = e["level"]
             lab = labels[max(0, min(5, lvl))] if lvl is not None else "?"
-            rows.append((uid, u.get("name") or uid, min(5.0, max(0.0, e["pts"] / per_level)),
+            rows.append((uid, u.get("name") or uid, level_at(e["pts"]),
                          None if calc is None else calc / 20.0, lab, u.get("side") == own_side))
         rows.sort(key=lambda r: (not r[5], str(r[0])))
         self.last = (len(m), len(sus), rows)
@@ -306,8 +330,7 @@ class Sync:
         if r is None:
             return None
         pts, lvl, t = r
-        _, per_level, _ = _consts()
-        return (min(5.0, max(0.0, pts / per_level)), lvl, max(0.0, clock() - t))
+        return (level_at(pts), lvl, max(0.0, clock() - t))
 
 
 def sync(fatigue, tac, st):

@@ -10,6 +10,10 @@ Steps for the owner: twai_dev/docs/MEMPROBE_ATTILA.md (menu: twai_memprobe_attil
     python twai_memprobe_attila.py compare A.npz B.npz   offsets that changed between two snaps
     python twai_memprobe_attila.py zip             all outputs into one zip on the Desktop
     python twai_memprobe_attila.py selftest        offline checks, no game needed
+    python twai_memprobe_attila.py which           id of the running build: attila, att_b, att_c or none
+    python twai_memprobe_attila.py info            module and memory region list of the running build
+    --build ID (snap, record, info): the build to read (default attila). A build without layout values saves the
+    info file instead of a snap.
 
 Outputs: twai_dev/tools/fatigue_probe_out/attila (git ignores it). Memory access: twai_fatigue_probe.Game (0x0410)."""
 import contextlib
@@ -27,10 +31,13 @@ for _p in (HERE, CODE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import twai_memlayout as ML      # noqa: E402
+import twai_game as GM           # noqa: E402
 import twai_fatigue_probe as FP  # noqa: E402  (Game, find_pid, sweep_objects; read only)
 
 OUT = os.path.join(HERE, "fatigue_probe_out", "attila")
 GAME_KEY = "attila"
+BUILD = [GAME_KEY]               # ATTB: layout id of the build to read (--build)
+VALUES = ("soldier_vt", "unit_vt", "obj_size", "o_unit")   # a snap needs at least these layout values
 UNIT_WIN = 0x2400                # unit window read per unit object (covers every Attila unit candidate)
 MIN_SOLDIERS = 50                # fewer soldier objects by the candidate vtable: try the other family vtables
 MIN_MEN = 5                      # a value at soldier+o_unit shared by this many soldiers is read as a unit too
@@ -163,17 +170,35 @@ def run_offline(args):
 
 
 # ---------------------------------------------------------------- live: snap and record (read only)
+def build_exe(build=None):
+    """Process name (with .exe) of a layout id: the main game for "attila", else the build's process."""
+    b = build or BUILD[0]
+    return GM.GAME_EXE if b == GAME_KEY else "%s.exe" % ML.BUILDS[b]
+
+
+def which():
+    """Layout id of the first running build (main game first), or "none"."""
+    for b in [GAME_KEY] + sorted(k for k, p in ML.BUILDS.items() if p):
+        if FP.find_pid(build_exe(b)):
+            return b
+    return "none"
+
+
+def layout_of():
+    return ML.LAYOUTS[BUILD[0]]
+
+
 def open_attila():
-    pid = FP.find_pid(FP.GAMES[GAME_KEY]["exe"])
+    pid = FP.find_pid(build_exe())
     if not pid:
-        raise SystemExit("%s is not running. Start the battle first." % FP.GAMES[GAME_KEY]["exe"])
+        raise SystemExit("%s is not running. Start the battle first." % build_exe())
     if struct.calcsize("P") != 8:
         raise SystemExit("64-bit Python is needed.")
     return FP.Game(pid)
 
 
 def dll_of(src, layout):
-    m = FP.mod_find(src.modules(), layout["dll"])
+    m = ML.find_module(src, layout) if layout.get("locate") else FP.mod_find(src.modules(), layout["dll"])   # ATTB
     if not m:
         raise SystemExit("%s is not loaded in the game yet." % layout["dll"])
     return m
@@ -201,40 +226,43 @@ def read_rows(np, src, addrs, size):
     return blob, ok
 
 
-def sweep_many(np, src, values):
-    """{value: [addresses]} of every aligned dword equal to one of values, in one pass over the RW chunks."""
-    want, hits = np.array(sorted(values), np.uint32), {v: [] for v in values}
+def sweep_many(np, src, values, width=4):
+    """{value: [addresses]} of every aligned pointer (width 4 or 8 bytes) equal to one of values, in one pass."""
+    want, hits = np.array(sorted(values), "<u%d" % width), {v: [] for v in values}
     for addr, n in src.chunks():
         data = src.read(addr, n)
         if data is None or len(data) != n:
             continue
-        words = np.frombuffer(data, "<u4", n // 4)
+        words = np.frombuffer(data, "<u%d" % width, n // width)
         for i in np.nonzero(np.isin(words, want))[0]:
-            hits[int(words[i])].append(int(addr + 4 * int(i)))
+            hits[int(words[i])].append(int(addr + width * int(i)))
     return hits
 
 
 def take_snap(np, src, layout):
     """Soldier objects (soldier vtable sweep; few hits: the best vtable of the family) and unit objects (unit
     vtable sweep plus the values most soldiers hold at o_unit). Returns a dict of arrays."""
-    m = dll_of(src, layout)
-    svt, uvt = (m["base"] + layout["soldier_vt"]) & 0xFFFFFFFF, (m["base"] + layout["unit_vt"]) & 0xFFFFFFFF
+    m, pw, mask = dll_of(src, layout), ML.ptr(layout), ML.ptr_mask(layout)
+    svt, uvt = (m["base"] + layout["soldier_vt"]) & mask, (m["base"] + layout["unit_vt"]) & mask
     t0 = time.time()
-    s_addr, u_addr, alt, used = FP.sweep_objects(src, svt, 0), FP.sweep_objects(src, uvt, 0), {}, layout["soldier_vt"]
+    s_addr, u_addr = FP.sweep_objects(src, svt, 0, pw), FP.sweep_objects(src, uvt, 0, pw)
+    alt, used = {}, layout["soldier_vt"]
     if len(s_addr) < MIN_SOLDIERS and layout.get("alt_soldier_vts"):
-        vals = {(m["base"] + r) & 0xFFFFFFFF: r for r in layout["alt_soldier_vts"]}
-        found = sweep_many(np, src, list(vals))
+        vals = {(m["base"] + r) & mask: r for r in layout["alt_soldier_vts"]}
+        found = sweep_many(np, src, list(vals), pw)
         alt = {"0x%x" % vals[v]: len(a) for v, a in found.items()}
         best = max(found, key=lambda v: len(found[v]))
         if len(found[best]) > len(s_addr):
             s_addr, used = found[best], vals[best]
     s_blob, s_ok = read_rows(np, src, s_addr, layout["obj_size"])
     o = layout["o_unit"]
-    ptrs = s_blob[:, o:o + 4].copy().view("<u4")[:, 0] if len(s_addr) else np.zeros(0, np.uint32)
+    dt = "<u%d" % pw
+    ptrs = s_blob[:, o:o + pw].copy().view(dt)[:, 0] if len(s_addr) else np.zeros(0, dt)
     vals, cnt = np.unique(ptrs, return_counts=True)
     extra = sorted(set(int(v) for v, c in zip(vals, cnt) if c >= MIN_MEN and v) - set(u_addr))
-    u_blob, u_ok = read_rows(np, src, u_addr + extra, UNIT_WIN)
-    meta = {"game": GAME_KEY, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "dll_ts": m["ts"], "dll_base": m["base"],
+    u_blob, u_ok = read_rows(np, src, u_addr + extra, max(UNIT_WIN, layout["probe_hi"]))
+    meta = {"game": BUILD[0], "ptr": pw, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "dll_ts": m["ts"],
+            "dll_base": m["base"],
             "svt": svt, "uvt": uvt, "layout": {k: layout[k] for k in ML.KEYS}, "sweep_s": round(time.time() - t0, 2),
             "soldier_vt_used": used, "alt_counts": alt, "units_by_vtable": len(u_addr), "units_by_pointer": len(extra)}
     u_addr = u_addr + extra
@@ -244,23 +272,24 @@ def take_snap(np, src, layout):
 
 def unit_ptr_offsets(np, snap, top=3):
     """Soldier offsets that hold the address of a swept unit object, most hits first: [(offset, soldiers)]."""
-    s, units = snap["s_blob"], snap["u_addr"].astype(np.uint32)
+    pw = json.loads(str(snap["meta"])).get("ptr", 4) if "meta" in snap else 4
+    s, units = snap["s_blob"], snap["u_addr"].astype(np.uint32 if pw == 4 else np.uint64)
     if not len(s) or not len(units):
         return []
-    words = s[:, :s.shape[1] // 4 * 4].view("<u4")
+    words = s[:, :s.shape[1] // pw * pw].view("<u%d" % pw)
     hits = np.isin(words, units).sum(axis=0)
     best = np.argsort(-hits)[:top]
-    return [(int(4 * i), int(hits[i])) for i in best if hits[i]]
+    return [(int(pw * i), int(hits[i])) for i in best if hits[i]]
 
 
 def unit_table(np, snap, layout):
     """Per unit object: soldiers by the candidate unit pointer, alive, mean fatigue, unit fields."""
     L, s, rows = layout, snap["s_blob"], []
-    live_t = ML.live_tuple(L)
-    ptrs = s[:, L["o_unit"]:L["o_unit"] + 4].copy().view("<u4")[:, 0] if len(s) else np.zeros(0, np.uint32)
+    live_t, pw, dt = ML.live_tuple(L), ML.ptr(L), "<u%d" % ML.ptr(L)
+    ptrs = s[:, L["o_unit"]:L["o_unit"] + pw].copy().view(dt)[:, 0] if len(s) else np.zeros(0, dt)
     for i, a in enumerate(snap["u_addr"].tolist()):
         u = bytes(snap["u_blob"][i])
-        men = [bytes(r) for r in s[ptrs == (a & 0xFFFFFFFF)]]
+        men = [bytes(r) for r in s[ptrs == (a & ML.ptr_mask(L))]]
         live = [d for d in men if ML.is_live(d, live_t)]
         fat = (sum(struct.unpack_from("<i", d, L["o_fat"])[0] for d in live) / len(live)) if live else None
         rows.append({"ptr": "0x%x" % a, "objs": len(men), "alive": len(live),
@@ -302,9 +331,11 @@ def save(name, arrays):
 
 def run_snap(args):
     label = (args[0] if args else "snap").replace(" ", "_")
-    np, layout = FP._np(), ML.LAYOUTS[GAME_KEY]
+    np, layout = FP._np(), layout_of()
+    if not ready(layout):
+        return run_info(args)
     src = open_attila()
-    print("Reading %s memory (read only). Keep the battle PAUSED." % FP.GAMES[GAME_KEY]["exe"])
+    print("Reading %s memory (read only). Keep the battle PAUSED." % build_exe())
     snap = take_snap(np, src, layout)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -319,11 +350,13 @@ def run_snap(args):
 
 def run_record(args):
     secs = int(args[0]) if args and args[0].isdigit() else 120
-    np, layout = FP._np(), ML.LAYOUTS[GAME_KEY]
+    np, layout = FP._np(), layout_of()
+    if not ready(layout):
+        return run_info(args)
     src = open_attila()
     m = dll_of(src, layout)
-    uvt = (m["base"] + layout["unit_vt"]) & 0xFFFFFFFF
-    units = FP.sweep_objects(src, uvt, 0)
+    uvt = (m["base"] + layout["unit_vt"]) & ML.ptr_mask(layout)
+    units = FP.sweep_objects(src, uvt, 0, ML.ptr(layout))
     lo, hi = layout["probe_lo"], layout["probe_hi"]
     print("%d unit objects. Recording %d s (window 0x%x..0x%x). Let the battle RUN." % (len(units), secs, lo, hi))
     blobs, times, states, t_end = [], [], [], time.time() + secs
@@ -334,11 +367,62 @@ def run_record(args):
         states.append(state_text(3.0))
         print("\r  %3d s left " % max(0, t_end - time.time()), end="", flush=True)
         time.sleep(max(0.0, 1.0 - (time.time() - t0)))
-    meta = {"game": GAME_KEY, "lo": lo, "hi": hi, "dll_ts": m["ts"], "uvt": uvt}
+    meta = {"game": BUILD[0], "ptr": ML.ptr(layout), "lo": lo, "hi": hi, "dll_ts": m["ts"], "uvt": uvt}
     path = save("record", {"meta": json.dumps(meta), "u_addr": np.array(units, np.uint64),
                            "blobs": np.array(blobs, np.uint8), "times": np.array(times),
                            "states": np.array(states, dtype=object)})
     print("\nsaved: %s" % path)
+    return 0
+
+
+# ---------------------------------------------------------------- ATTB: build check and info file
+def ready(layout):
+    """True when the layout has the values a snap needs."""
+    return all(layout.get(k) is not None for k in VALUES) and bool(layout.get("dll"))
+
+
+def region_map(src):
+    """[(base, size, state, protect, type)] of every committed region of the process (read only query)."""
+    addr, mbi, out = 0, FP.MBI(), []
+    while src.k32.VirtualQueryEx(src.h, FP.ctypes.c_void_p(addr), FP.ctypes.byref(mbi), FP.ctypes.sizeof(mbi)):
+        base, size = mbi.BaseAddress or 0, mbi.RegionSize
+        if mbi.State == FP.MEM_COMMIT:
+            out.append((int(base), int(size), int(mbi.State), int(mbi.Protect), int(mbi.Type)))
+        addr = base + size
+        if not size or addr >= 0x7FFFFFFFFFFF:
+            break
+    return out
+
+
+def info_text(build, exe, pid, layout, mods, regions):
+    """The info file: build, pointer size of the layout, modules and committed regions."""
+    lines = ["build %s  exe %s  pid %s  ptr %d  time %s" % (build, exe, pid, ML.ptr(layout),
+                                                            time.strftime("%Y-%m-%d %H:%M:%S")),
+             "missing layout values: %s" % (", ".join(ML.missing(layout)) or "none"),
+             "modules (name, base, size, date):"]
+    lines += ["  %-40s 0x%012x 0x%09x %s" % (m.get("name"), m.get("base") or 0, m.get("size") or 0,
+                                             "0x%08x" % m["ts"] if m.get("ts") else "-") for m in mods]
+    lines.append("committed regions (base, size, protect, type):")
+    lines += ["  0x%012x 0x%09x 0x%03x 0x%06x" % (b, n, p, t) for b, n, _, p, t in regions]
+    return "\n".join(lines) + "\n"
+
+
+def run_info(args):
+    """Saves the module and region list of the running build (no layout values needed)."""
+    build, exe = BUILD[0], build_exe()
+    src = open_attila()
+    text = info_text(build, exe, src.pid, layout_of(), src.modules(), region_map(src))
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, "info_%s_%s.txt" % (build, time.strftime("%Y%m%d_%H%M%S")))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("No layout values for build %s yet. Saved its module list instead: %s" % (build, path))
+    print("Make the zip (menu 9) and send it to Claude.")
+    return 0
+
+
+def run_which(args):
+    print(which())
     return 0
 
 
@@ -393,6 +477,10 @@ def run_zip(args):
         for n in sorted(os.listdir(OUT)):
             if n.endswith((".npz", ".txt")):
                 z.write(os.path.join(OUT, n), n)
+            elif n.startswith("dpl_") and os.path.isdir(os.path.join(OUT, n)):   # DPL4: twai_dplmemprobe.py output
+                for f in sorted(os.listdir(os.path.join(OUT, n))):
+                    if f.endswith((".txt", ".json", ".jsonl")):
+                        z.write(os.path.join(OUT, n, f), n + "/" + f)
     print("zip: %s" % path)
     return 0
 
@@ -442,10 +530,18 @@ def run_selftest(args):
 
 
 MODES = {"offline": run_offline, "snap": run_snap, "record": run_record, "compare": run_compare, "zip": run_zip,
-         "selftest": run_selftest}
+         "selftest": run_selftest, "which": run_which, "info": run_info}
 
 
 def main(argv):
+    argv = list(argv)
+    if "--build" in argv:                        # ATTB: --build ID (attila, att_b, att_c)
+        i = argv.index("--build")
+        b = argv[i + 1] if i + 1 < len(argv) else ""
+        if b != GAME_KEY and not ML.BUILDS.get(b):
+            raise SystemExit("--build must be one of: %s" % ", ".join([GAME_KEY] + sorted(ML.BUILDS)))
+        BUILD[0] = b
+        del argv[i:i + 2]
     if not argv or argv[0] not in MODES:
         print(__doc__)
         return 2

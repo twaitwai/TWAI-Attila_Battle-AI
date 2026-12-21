@@ -25,6 +25,7 @@ NOW = [1.0e9]
 MT = [1.0e18]
 FS.clock = lambda: NOW[0]
 FS.FM1C_ON = True             # this test exercises the module itself
+FS.KV_OVERRIDE = {}           # the even DeI steps (18000 points per level), not the fatigue table of the installed mods
 
 
 class Tac:

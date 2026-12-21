@@ -281,8 +281,8 @@ src = open(os.path.join(MOD_CODE, "twai_phalanx.py"), encoding="utf-8").read()
 hook = [ln for ln in src.splitlines() if "FMM." in ln]
 fsrc = open(os.path.join(MOD_CODE, "twai_fatmem.py"), encoding="utf-8").read()
 check("S1 hooks: twai_phalanx 3 lines behind FMM.FORM1_ON (import, if, call); twai_fatmem calls FMM.helper_step and "
-      "stays at most 410 lines (ATT7)", len(hook) == 3 and "if FMM.FORM1_ON:" in src and "FMM.helper_step(" in fsrc
-      and fsrc.count("\n") <= 410, (hook, fsrc.count("\n")))
+      "stays at most 421 lines (ATT7, DPL4)", len(hook) == 3 and "if FMM.FORM1_ON:" in src and "FMM.helper_step(" in fsrc
+      and fsrc.count("\n") <= 421, (hook, fsrc.count("\n")))
 
 FMM.FORM1_OFFSET, FMM.FORM1_ON_VALUES, FMM.FORM1_OFF_VALUES = None, (), ()
 FMM.FILE_OVERRIDE, FMM.clock = None, time.time

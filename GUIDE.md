@@ -59,7 +59,7 @@ How to make the copy (before every bigger update, before a new pack, before new 
 5. Attila starts through Steam. If you start Attila from another launcher, start it there as usual: TWAI waits up to 10 minutes. Load your campaign and fight. TWAI commands campaign battles only; custom battles from the main menu are not supported yet (the window stays on "Waiting for battle"). Keep the TWAI window open, do not close it by hand.
 6. When you close Attila, TWAI ends everything by itself and closes its window after a few seconds.
 
-**64 bit friendly:** TWAI finds the game build in the `attila64` folder of the game and asks once which one to start (`Start it? [Y/n]`). The answer is kept in `twai_mod\config.json`; `2 Start TWAI.bat --ask` asks again. TWAI only starts the program and reads its mod list `attila64\mod_list.txt`; it never touches the `attila64` folder. The memory readers are off anyway.
+**64 bit friendly:** TWAI finds the game build in the `attila64` folder of the game and starts it by itself. `2 Start TWAI.bat --ask` lets you choose (kept in `twai_mod\config.json`). TWAI takes the mods from its mod list `attila64\mod_list.txt` and never writes into the `attila64` folder.
 
 **The levels:**
 - **1 standard:** Python only, without Claude, costs nothing.
