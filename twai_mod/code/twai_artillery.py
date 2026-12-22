@@ -27,6 +27,7 @@ import os
 import re
 import time
 
+import twai_arcshot as ARC       # ARC1: high arc into a city
 import twai_siege as SG
 from twai_siege import dist, pos, norm
 from twai_unitq import db_range   # owner 12.12.: the database range counts first
@@ -70,7 +71,7 @@ ART_KEYS = {"flaming": "artillery_flammable", "explosive": "artillery_explosive"
 ARM_KEYS = {"flaming": "small_arm_flaming", "heavy": "small_arm_heavy", "whistling": "small_arm_whistling",
             "poison": "small_arm_poison"}
 WORDS = {"flaming": "flaming", "heavy": "heavy arrows", "whistling": "whistling arrows", "poison": "poison",
-         "explosive": "explosive pots"}
+         "explosive": "explosive pots", "arc": "high arc"}
 
 
 def marker(game_dir, name):
@@ -179,6 +180,9 @@ class Ammo:
                 fp = SG.flaming_projectile(u["type"], m.get("type"))[0] if m.get("type") in SG.FLAME_TYPES else None
                 ent = {"flaming": fp} if fp else None
             opts = {k: ent[k] for k in ("flaming", "heavy", "whistling", "poison", "explosive") if (ent or {}).get(k)}
+            ap = ARC.option(u["type"], SG.shot_table())
+            if ap:
+                opts["arc"], ent = ap, ent or {}
             if not opts:
                 continue
             if u.get("ammo") is not None and u["ammo"] <= 0:
@@ -201,6 +205,9 @@ class Ammo:
                     continue   # Z13z: nothing to shoot at: keep the ammunition (G13u2: flaming on and off every 8 s)
             want, why = self.pick(tac, st, u, ent, opts, art, rng, t, carriers, foes, own, fl_ok, now)
             cur = self.cur.get(uid)
+            arc = ARC.want(tac, st, u, t, cur) if ap and want != "flaming" else None      # ARC1
+            if arc:
+                want, why = "arc", arc
             if want == cur:
                 continue
             if now - self.t.get(uid, -99) < AMMO_GAP_S:

@@ -121,6 +121,11 @@ GENABIL_NAMES = {"brace": ["com_brace"], "fear": ["com_fear"], "presence": ["com
                  "fast_charge": ["com_fast_charge"], "reconnaissance": ["com_reconnaissance"],
                  "power_oars": ["com_power_oars"]}
 
+# GAP1 (owner 22.12.): rally and inspire take recharge, active time and range from the ability data row of the game (Attila:
+# recharge 120 s, active 30 s, rally 50 m, inspire 100 m) instead of the Rome II owner values GA3_CD, GA3_ACTIVE_S and
+# GA3_INSPIRE_RANGE_M. Rome II has no twai_game.py: twai_genabil keeps its values there.
+GENABIL_DATA_TIMES = True
+
 # ATTFIX1: deployables forecast (twai_deployables, DPL2). Attila: AB1 builds twai_deployables_<set>.json per unit set from the
 # active packs (manifest key "deployables"); the old twai_deployables.json (Rome II / DeI rows) is never used. The
 # effect scope of a bundle row is army_to_army_own (Rome II: this_army...); a bundle row with count 0 gives nothing.

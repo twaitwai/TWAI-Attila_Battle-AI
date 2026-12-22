@@ -145,7 +145,8 @@ def rams(sa, st, foot, gate):
     if sa.phase == "approach":   # update_jobs runs from the assault on
         for uid in [i for i in sa.jobs if leads(sa, i)]:
             sa._update_job(by, uid, sa.jobs[uid], sa.tac, now, st)
-    mine = [u for u in foot if sa.kinds.get(u["id"]) == "ram" and commanded(sa.tac, u["id"])]
+    mine = [u for u in foot if sa.kinds.get(u["id"]) == "ram" and commanded(sa.tac, u["id"])
+            and not __import__("twai_ramhand").handed(sa, u["id"])]   # RGH1: a released ram crew stays released
     for u in mine:
         sa.hands_off(u["id"], False)
     crews = [u for u in mine if u["id"] in sa.veh_crew.values() and u["id"] not in sa.no_equip and u["id"] not in sa.jobs]
@@ -207,6 +208,8 @@ def push_failed(sa, j, d, now, uid, gain_m):
     """_update_job, the crew pushes: True = no progress either, the game AI gets it (old rule, ATT_RAM_GAME)."""
     if j.get("pushed") is None or now - j["walk"] < RAM_PUSH_FAIL_S or j["start_d"] - d >= gain_m:
         return False
+    if __import__("twai_ramhand").again(sa, j, uid, d, now):   # RGH1: no hand-over this far out
+        return True
     j.pop("walk")
     j["game"] = now
     sa.tac.log(LBL + "%s did not push its ram %.0f m towards gate %d in %d s: handed to the game AI" % (

@@ -201,6 +201,8 @@ check("4d: the rally comes after the 60 s; the hold-back was logged once", later
       sum("held back" in l for l in logs) == 1, later)
 
 print("--- 5. full Tactician.step guard (bridge answers through parse_log_line and report), switch on and off")
+# GAP1 (22.12.): 5a and 5c encode the old triggers (routing men fire a rally, step-up to a unit not in melee): off here
+GA.GAP.GAP1_ON = False
 OK_LINE = "12:53:26 [battle4f] ability A1.1 com_rally"
 res = {}
 for on in (True, False):

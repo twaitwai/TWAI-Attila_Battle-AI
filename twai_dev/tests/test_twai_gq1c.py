@@ -12,6 +12,8 @@ import twai_gatequeue as GQ
 import twai_ramkeep as RK
 import twai_siege as SG
 
+__import__("twai_ramhand").RGH1_ON = False   # RGH1 off: this scene has rams the game AI drives from the start (Z13z7)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 fails = []
 
@@ -306,7 +308,7 @@ else:
         k = max(0.0, min(1.0, k))
         return p[0] + (q_[0] - p[0]) * k, p[1] + (q_[1] - p[1]) * k
 
-    def battle(on, end=900):
+    def battle(on, end=925):
         """The units move by their orders (walk 1.5, run 3.6 m/s), through the wall only by a broken gate; the game AI
         drives the rams: A1.2 to the Northeast gate (breaks 0.0072 per s from t=618 as logged), A1.3 to the Northwest
         gate (rams on while it has the job). Returns (logs, inside {uid: tick}, notes {tick: {uid: note}})."""

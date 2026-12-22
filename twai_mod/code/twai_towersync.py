@@ -138,7 +138,9 @@ def step(sa, st, foes=()):
                 m["t0"] = now
             if all(ready.values()):
                 m["go"] = True
-                tac.log(LBL + "all %d towers and ladders have a melee crew: they set off together" % len(wv))
+                nodock = sum(1 for _v, _crew, j in wv.values() if not j)   # DCK1: say it when a crew has no job yet
+                tac.log(LBL + "all %d towers and ladders have a melee crew: they set off together%s" % (
+                    len(wv), ", %d still without a dock" % nodock if nodock else ""))
             elif now - m["t0"] >= TS1_MAX_S:
                 m["go"] = True
                 tac.log(LBL + "waited %d s for the crews of vehicle %s: the others set off" % (

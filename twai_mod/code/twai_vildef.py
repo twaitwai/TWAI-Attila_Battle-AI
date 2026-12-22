@@ -427,8 +427,8 @@ def general(tac, st, s, m, g, foes, held, out, used, now):
             p = _side(tac, st, m, g, foes)
         if p is not None:
             V._group(tac, s, out, used, g["id"], "general %s" % g["id"], now, task="move", to=list(p),
-                     face=list(held[0]["slot"]), run=V._d(V._pos(g), p) > 80.0 or _mod("twai_vil5").run_out(
-                         tac, g, foes, _cm()), **_VS()._fp(g["id"], p))   # VIL5 (b): he runs out of contact
+                     face=list(held[0]["slot"]), run=V._d(V._pos(g), p) > 80.0 or GA.GAP.fast(tac, g)
+                     or _mod("twai_vil5").run_out(tac, g, foes, _cm()), **_VS()._fp(g["id"], p))   # VIL5 (b): he runs out of contact
             return True
     except Exception as e:  # noqa: BLE001
         _err(tac, "general", e)

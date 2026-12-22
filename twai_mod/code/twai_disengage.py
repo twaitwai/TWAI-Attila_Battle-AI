@@ -238,6 +238,8 @@ def _run(com, st, lines, fmt):
         men_lost = lost(s, uid, now, u["men"])
         if rec is None and _V5().approach(com, uid):
             continue   # VIL5: the executor's move of an attack (flank point, PA1 way to an enemy) is no withdraw
+        if rec is None and __import__("twai_towerfoot").wall_only(com, u, foes):
+            continue   # TFW1: on its way to a tower, only the archers on the wall are "in contact": no withdraw
         if rec is None:
             rec = D2.start(com, s, u, o, far, foes, now, sent)   # DG1b: a short leave or a halt/zone/defend
         if rec is None:

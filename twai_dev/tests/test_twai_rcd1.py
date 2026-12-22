@@ -1,18 +1,21 @@
 """test_twai_rcd1.py - RCD1 (owner game test 20261221_195615): a re-crewed tower occupies its vehicle again first, then gets the
 dock order; a take-over tower that does not start goes to the game AI after 20 s (not 60 s). The deployment crews are never
-touched. Fix 21.12. (owner, test 20261221_212014): with RCD1_AT_ONCE a take-over tower goes to the game AI at once (section H);
-sections A to G run the occupy path with RCD1_AT_ONCE off. Checks twai_recrewdock and its two hooks in twai_siege (real SiegeAttack, stub tactician).
+touched. Sections A to G: this default path. Section H: the code behind RCD1_AT_ONCE (off since 22.12., test
+20261222_032826: released without a dock order the towers never started). Section I: the retry (a released take-over tower
+that stands gets the dock order again) with the positions of that battle. Checks twai_recrewdock and its two hooks in
+twai_siege (real SiegeAttack, stub tactician).
 Start: python twai_dev\\tests\\test_twai_rcd1.py"""
 import _twaipath  # noqa: F401,E402  (twai_mod\code, the tests folder and twai_dev\tools on sys.path)
 import math
 
 import twai_ladgame as LG
+import twai_misscrew as MC
 import twai_recrewdock as RC
 import twai_siege as SG
 import twai_towersync as TS
 
 fails = []
-RC.RCD1_AT_ONCE = False   # sections A to G: the occupy path (RCD1_AT_ONCE off); section H: the default
+DEFAULTS = (RC.RCD1_ON, RC.RCD1_AT_ONCE, RC.RCD1_RETRY_ON, RC.RCD1_RETRIES)
 
 
 def check(name, ok, info=""):
@@ -177,7 +180,7 @@ gs = run(sa, "A1.3", 130, 276.0, -423.0)
 check("F3 owner test: 20 s after the dock order, under 3 m gained: to the game AI at once (release group)",
       j.get("game") == 130 and gs and gs[0]["task"] == "release", (gs, j))
 check("F4 ... the log line RCD1 and the LG1 refuse line",
-      any(s == "RCD1: A1.3's tower did not start in 20 s: to the game AI" for s in sa.tac.logs)
+      any(s.startswith("RCD1: A1.3's tower did not start in 20 s: to the game AI (at (276, -423)") for s in sa.tac.logs)
       and any(s.startswith("LG1: A1.3 did not start in 20 s") for s in sa.tac.logs), sa.tac.logs)
 sa = mk()
 RC.took_over(sa, "A1.3", 3, 90)
@@ -211,7 +214,8 @@ RC.RCD1_ON = True
 check("G1 switch off: the take-over crew gets the dock order directly like before; a broken siege object does not raise",
       g1 and RC.step(object(), {"what": "wall piece"}, {"id": "A1.3"}) is False and RC.took_over(object(), "A1.3", 3, 1) is None)
 
-# ---------------------------------------------------------------- H. fix 21.12.: a take-over tower goes to the game AI at once
+# ---------------------------------------------------------------- H. RCD1_AT_ONCE (off by default): the hand-over at once
+check("H the shipped defaults: RCD1 on, at-once off, retry on, 2 retries", DEFAULTS == (True, False, True, 2), DEFAULTS)
 RC.RCD1_AT_ONCE = True
 sa = mk()
 RC.took_over(sa, "A1.3", 3, 90)
@@ -239,6 +243,177 @@ LG.LG1_ON = True
 check("H2 LG1 off (no hand-over possible): the occupy path runs as before", gs and gs[0]["task"] == "occupy"
       and sa.jobs["A1.3"]["claim"] == (3, 103), gs)
 RC._shifted = _shift
+RC.RCD1_AT_ONCE = False
+
+# ---------------------------------------------------------------- I. retry: the battle of test 20261222_032826
+POS = {"A1.2": (269.0, -464.0), "A1.4": (280.0, -424.0)}
+VI = {"A1.2": 2, "A1.4": 3}
+PIECE = {"A1.2": (28077, (25.0, -504.0)), "A1.4": (28120, (52.0, -346.0))}
+
+
+class BTac(Tac):
+    def own(self, st):
+        return st["units"]
+
+
+def battle(uids=("A1.2", "A1.4"), takeover=True):
+    """The take-over crews at their vehicles, taken over in tick 71 (deployment crews with takeover=False)."""
+    tac = BTac()
+    sa = SG.SiegeAttack(tac)
+    sa.phase, sa.phase_t, sa.open_gates = "assault", 0, set()
+    sa.kinds = {u: "tower" for u in uids}
+    sa.veh_kind = {VI[u]: "tower" for u in uids}
+    sa.veh_crew = {VI[u]: u for u in uids}
+    sa.jobs = {u: {"what": "wall piece", "k": PIECE[u][0], "pos": PIECE[u][1], "since": 71,
+                   "start_d": math.hypot(POS[u][0] - PIECE[u][1][0], POS[u][1] - PIECE[u][1][1])} for u in uids}
+    TS.TS1_ON = False
+    if takeover:
+        for u in uids:
+            RC.took_over(sa, u, VI[u], 71)
+    return sa
+
+
+def drive(sa, t0, t1, move=None, width=7.0, ts1=False):
+    """Ticks t0..t1 like the game: job update, then each carrier's group. move(uid, t) gives the position.
+    Returns {uid: [(tick, task), ...]} with one entry per tick."""
+    out = {}
+    for t in range(t0, t1 + 1):
+        at = {u: (move(u, t) if move else POS[u]) for u in sa.jobs}
+        units = {u: dict(unit(u, *at[u]), width=width) for u in at}
+        st = {"tick": t, "units": list(units.values()),
+              "vehicles": {VI[u]: {"x": at[u][0], "z": at[u][1]} for u in at}}
+        sa.tac.tick = t
+        for u in list(sa.jobs):
+            sa._update_job(units, u, sa.jobs[u], sa.tac, t, st)
+        for u in list(sa.jobs):
+            gs = []
+            sa._carrier_group(units[u], lambda g, why: gs.append(g), sa.tac.city)
+            out.setdefault(u, []).append((t, gs[0]["task"]))
+        if ts1:
+            TS.step(sa, st)
+    return out
+
+
+def changes(seq):
+    return [(t, task) for n, (t, task) in enumerate(seq) if n == 0 or seq[n - 1][1] != task]
+
+
+def logs(sa, part):
+    return [s for s in sa.tac.logs if s.startswith("RCD1: ") and part in s]
+
+
+sa = battle()
+out = drive(sa, 72, 400)
+want = ["occupy", "assault", "release", "assault", "release", "assault", "release"]
+for u in ("A1.2", "A1.4"):
+    ch = changes(out[u])
+    check("I1 %s: occupy, dock order BEFORE any release, then 2 retries with the dock order, then the game AI for good" % u,
+          [c[1] for c in ch] == want, ch)
+    ticks = [c[0] for c in ch]
+    check("I2 %s: the dock order stays up %d s each time (TK2 holds the first order 2 ticks) and so does the release"
+          % (u, RC.RCD1_STUCK_S), [b - a for a, b in zip(ticks[1:], ticks[2:])] == [RC.RCD1_STUCK_S] * 5, ch)
+    check("I3 %s: the job stays, the unit is not dropped, one log line per event (3 releases, 2 take-backs, 1 cap)" % u,
+          u in sa.jobs and u not in sa.no_equip and sa.jobs[u].get("game")
+          and len(logs(sa, "%s's tower did not start" % u)) == 3 and len(logs(sa, "%s's tower stood" % u)) == 2
+          and len(logs(sa, "%s's tower still stands after 2 retries" % u)) == 1, sa.tac.logs)
+check("I4 the release line has position, distance and tick",
+      "at (269, -464), 247 m from wall piece 28077, tick %d" % changes(out["A1.2"])[2][0] in "".join(logs(sa, "A1.2")),
+      logs(sa, "A1.2"))
+
+
+def released():
+    """A1.2 up to its first release (the dock order went out, 20 s without progress)."""
+    sa = battle(("A1.2",))
+    o = drive(sa, 72, 100)["A1.2"]
+    assert o[-1][1] == "release", o
+    return sa
+
+
+def stays(sa, **kw):
+    o = drive(sa, 101, 220, **kw)["A1.2"]
+    return all(task == "release" for _t, task in o) and not logs(sa, "tower stood")
+
+
+x0, z0 = POS["A1.2"]
+check("I5 a tower that drives towards its piece is never taken back",
+      stays(released(), move=lambda u, t: (x0 - 0.5 * (t - 100), z0)))
+check("I6 a tower that moves sideways (another way, another piece) is never taken back",
+      stays(released(), move=lambda u, t: (x0, z0 + 0.5 * (t - 100))))
+check("I7 a tower that moved after the release and then stands is never taken back",
+      stays(released(), move=lambda u, t: (x0 - 5.0, z0)))
+check("I8 a wide crew (not on its tower any more) is not taken back", stays(released(), width=35.0))
+sa = released()
+sa.veh_crew = {2: "A1.9"}
+check("I9 another crew holds the vehicle: not taken back", stays(sa))
+sa = released()
+sa.veh_free = {2: 101}
+check("I10 nobody at the vehicle: not taken back", stays(sa))
+sa = released()
+sa.kinds["A1.2"] = "ladder"
+check("I11 only towers are taken back (not ladders)", stays(sa))
+sa = released()
+sa.kinds["A1.2"] = "engine"
+drive(sa, 101, 120)
+check("I11b a crew known as 'engine' (vehicle of unclear width) is taken back like a tower", logs(sa, "tower stood"), sa.tac.logs)
+sa = battle(("A1.2",), takeover=False)
+sa.jobs["A1.2"]["game"] = 75
+o = drive(sa, 76, 220)["A1.2"]
+check("I12 a deployment crew with the game AI is never touched",
+      all(task == "release" for _t, task in o) and not logs(sa, ""), sa.tac.logs)
+sa = battle(("A1.2",))
+sa.jobs["A1.2"]["game"] = 75
+near = lambda u, t: (50.0, -503.0)
+o = drive(sa, 76, 220, move=near)["A1.2"]
+check("I13 a tower within 30 m of its piece is not taken back", all(task == "release" for _t, task in o)
+      and not logs(sa, "tower stood"), sa.tac.logs)
+_unsure = LG.unsure
+sa = released()
+LG.unsure = lambda sa: True
+check("I14 LG1 unsure (it would release again at once): no take-back, no retry used up",
+      stays(sa) and "rcd1_n" not in sa.jobs["A1.2"])
+LG.unsure = _unsure
+RC.RCD1_RETRY_ON = False
+check("I15 retry switch off: the released tower stays with the game AI", stays(released()))
+RC.RCD1_RETRY_ON = True
+
+sa = battle(("A1.2",))
+drive(sa, 72, 75)
+LG.refuse(sa, sa.jobs["A1.2"], "A1.2", 75, "did not move in 60 s")
+o = drive(sa, 76, 100)["A1.2"]
+check("I16 a release by LG1 itself is recorded on the next tick and retried 20 s later",
+      changes(o) == [(76, "release"), (96, "assault")] and len(logs(sa, "is with the game AI at (269, -464)")) == 1,
+      (changes(o), sa.tac.logs))
+
+sa = battle(("A1.2",))
+drive(sa, 72, 400)
+RC.took_over(sa, "A1.2", 2, 401)
+check("I17 a new take-over starts with a fresh retry count",
+      "rcd1_n" not in sa.jobs["A1.2"] and "rcd1_rel" not in sa.jobs["A1.2"], sa.jobs["A1.2"])
+
+# TS1 holds the retried tower (another crew is not ready): the 20 s do not run while it is held
+sa = released()
+o = drive(sa, 101, 118)["A1.2"]
+taken = [t for t, task in o if task == "assault"]
+TS.TS1_ON = True
+_melee = MC.melee
+MC.melee = lambda tac, u: False
+held = drive(sa, 119, 160, ts1=True)["A1.2"]
+MC.melee = lambda tac, u: True
+after = drive(sa, 161, 200, ts1=True)["A1.2"]
+MC.melee = _melee
+TS.TS1_ON = False
+ch = changes(after)
+check("I18 TS1 holds the taken-back tower: halt, no release; the 20 s count again from the end of the hold",
+      taken == [118] and all(task == "halt" for _t, task in held) and [c[1] for c in ch] == ["halt", "assault", "release"]
+      and ch[2][0] - ch[1][0] >= RC.RCD1_STUCK_S - 1, (taken, changes(held), ch))
+
+# the creep of A1.4 in the trace of that battle (about 3 m in 70 s): slow enough that both retries still happen
+CREEP = [(0, 280.0, -424.0), (110, 279.0, -424.0), (141, 278.0, -424.0), (161, 277.0, -424.0), (171, 276.0, -425.0),
+         (176, 275.0, -425.0), (184, 274.0, -425.0)]
+sa = battle(("A1.4",))
+o = drive(sa, 72, 300, move=lambda u, t: [(x, z) for t0, x, z in CREEP if t0 <= t][-1])["A1.4"]
+check("I19 the creeping tower of the trace still gets the dock order 3 times and ends with the game AI",
+      [c[1] for c in changes(o)] == want, (changes(o), sa.tac.logs))
 
 if fails:
     print("RESULT rcd1: %d FAILED: %s" % (len(fails), "; ".join(fails)))

@@ -49,6 +49,8 @@ def step(sa, st):
             u = own.get(uid)
             if i not in veh or u is None or sa.veh_kind.get(i) == "gallery" or not missile(tac, u):
                 continue
+            if __import__("twai_missram").keeps(sa, uid):
+                continue     # MRM1 (owner 22.12.): no melee foot is left for the ram, this missile unit is its crew
             r = m.get(uid)
             if r is not None and (now - r["t"] < MSC1_RETRY_S or r["n"] >= MSC1_TRIES):
                 continue

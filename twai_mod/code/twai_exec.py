@@ -727,6 +727,9 @@ class Executor:
             bk, bat = g["building"], g.get("at")
             if WS.WSH1_ON:   # WSH1: a wall piece the game lists under another number goes out under it, with its spot and name
                 bk, bat = WS.out(bk, bat)
+            gw = __import__("twai_gateway").way(bk, uid)   # GAW1: the part of the gate the attack order names
+            if gw:
+                return ("attack_building", bk, gait, mel, tuple(bat) if bat else None, gw)
             if bat:   # WSC1: a wall piece goes with its spot and name (twai_wallkey)
                 return ("attack_building", bk, gait, mel, tuple(bat))
             return ("attack_building", bk, gait, "melee") if mel else ("attack_building", bk, gait)
@@ -938,6 +941,10 @@ class Executor:
                 if ZR.ZR1_ON:   # ZR1: B8 hold logged (A6), log only
                     ZR.rec(self, st, uid, "B8", "hold")
                 return ("halt", u["x"], u["z"], self.face_foe(pos(u), foes))
+        o = __import__("twai_siegecover").fire(u, g, t)     # CVF1: a cover fire rider shoots from its place, no detour
+        if o is not None:
+            self.status[uid] = "cover fire on %s" % t["id"]
+            return o
         direct = GUARD_DIRECT and str(g.get("name") or "").startswith("Guard general")   # helps the general: straight in
         fl = None if direct else FL.gate(self, u, m, t, foes, st, g)   # FL1: free target or phalanx mover: frontal or wait
         if fl is not None and fl != "frontal":
@@ -1177,7 +1184,7 @@ class Executor:
             return prev[1] != o[1] or bool(u and not u["moving"] and tick - self.sent.get(uid, tick) >= STUCK_TICKS
                                            and not (vp and math.hypot(u["x"] - vp[0], u["z"] - vp[1]) <= OCCUPY_NEAR_M))
         if o[0] == "attack_building":
-            if prev[1] != o[1] or prev[2] != o[2]:
+            if prev[1] != o[1] or prev[2] != o[2] or _get(prev, 5) != _get(o, 5):   # 5: GAW1 form
                 return True
             m = self.mem.get(uid) or {}
             bp = (m.get("group") or {}).get("building_pos")
@@ -1333,8 +1340,9 @@ def fmt(uid, o):
         mode = _get(o, 2)
         return "o=%s,attack,%s%s" % (uid, o[1], ("," + mode) if mode else "")
     if o[0] == "attack_building":
-        return "o=%s,attack_building,%d,%s%s%s" % (uid, o[1], o[2], ",melee" if _get(o, 3) == "melee" else "",
-                                                   __import__("twai_wallkey").field(_get(o, 4)))   # WSC1
+        return "o=%s,attack_building,%d,%s%s%s%s" % (uid, o[1], o[2], ",melee" if _get(o, 3) == "melee" else "",
+                                                     __import__("twai_wallkey").field(_get(o, 4)),   # WSC1
+                                                     ",way=%d" % _get(o, 5) if _get(o, 5) else "")   # GAW1
     if o[0] == "occupy":
         return "o=%s,occupy,%d,%s" % (uid, o[1], o[2])
     if o[0] == "zone":

@@ -798,10 +798,10 @@ def _defend(tac, st, s, m, foes, used, now):
     for u in [u for u in left if u["id"] not in used]:
         r = _role(tac, u)
         if VIL._is_general(tac, u):
-            gpt = GA.step_at(tac, st, u, foes, GA.ring_keep(m.plaza, [x["pt"] for x in m.gaps], inside=m.is_inside)) \
-                or m.plaza   # GA3s: he steps up for rally or inspire, inside the fort, then back to the plaza
+            gpt = GA.step_at(tac, st, u, foes, GA.ring_keep(m.plaza, [x["pt"] for x in m.gaps], inside=m.is_inside),
+                             m.plaza) or m.plaza   # GA3s: he steps up for rally or inspire, inside the fort, then back to the plaza
             VIL._group(tac, s, out, used, u["id"], "general %s" % u["id"], now, task="move", to=list(gpt),
-                       face=list(top["pt"]), run=_d(VIL._pos(u), gpt) > 80.0,
+                       face=list(top["pt"]), run=_d(VIL._pos(u), gpt) > 80.0 or GA.GAP.fast(tac, u),
                        **(_place(u["id"], gpt) or {"shape": "line"}))
         elif r in VIL.MISSILE_FOOT:
             g = ranked[min(mi % 2, len(ranked) - 1)]

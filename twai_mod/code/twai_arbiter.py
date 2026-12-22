@@ -131,7 +131,7 @@ OWNERS = [
     ("EL2", "EL2", "cycle", "F"),
     ("Elephant", "E1", "cycle", "F"), ("General strike", "H5", "cycle", "F"),
     ("Hammer", "hammer", "role", "S"), ("Line", "line", "role", "S"), ("Reserve", "reserve", "role", "S"),
-    ("Missiles", "missiles", "role", "S"), ("Artillery", "artillery", "role", "S"), ("General", "general", "role", "S"),
+    ("Missiles", "missiles", "role", "S"), ("Cover fire", "CVF1", "role", "S"), ("Artillery", "artillery", "role", "S"), ("General", "general", "role", "S"),
     ("Flank", "flank", "role", "S"), ("Spear", "spears", "role", "S"), ("Pair", "pair", "role", "S"),
     ("Join", "join", "role", "S"),
     ("Hunt", "hunt", "role", "S"), ("Pursuit", "pursuit", "role", "S"), ("Ambush", "ambush", "role", "S"),

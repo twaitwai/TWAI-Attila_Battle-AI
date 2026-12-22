@@ -12,6 +12,8 @@ import twai_gatequeue as GQ
 import twai_siege as SG
 import twai_siegecav as SCV
 
+__import__("twai_ramhand").RGH1_ON = False   # RGH1 off: this scene has a ram the game AI drives from the start (Z13z7)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 fails = []
 

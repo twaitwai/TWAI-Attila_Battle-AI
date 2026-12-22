@@ -157,7 +157,7 @@ try:
     # 1. load order parsing
     used_mods([TWAI_PACK, "mod b.pack", "mod_a.pack"])
     check("used_mods.txt: mod lines in load order, names with spaces",
-          US.read_used_mods(GAME) == [TWAI_PACK, "mod b.pack", "mod_a.pack"], US.read_used_mods(GAME))
+          US.read_used_mods(GAME) == ["mod b.pack", "mod_a.pack"], US.read_used_mods(GAME))
     check("used_mods.txt: workshop folders of add_working_directory",
           AB.working_dirs(os.path.join(GAME, US.USED_MODS)) == [os.path.join(WS, "111"), os.path.join(WS, "222")])
 

@@ -97,7 +97,7 @@ def find_packs(game, workshop):
     packs = []
     data = os.path.join(game, "data")
     for n in sorted(os.listdir(data)):
-        if n.lower().endswith(".pack"):
+        if n.lower().endswith(".pack") and n.lower() != GM.PACK_NAME.lower():     # ARC1: not TWAI's own tables
             packs.append(("data", os.path.join(data, n)))
     if workshop and os.path.isdir(workshop):
         for d in sorted(os.listdir(workshop)):

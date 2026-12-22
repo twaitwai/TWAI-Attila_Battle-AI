@@ -223,7 +223,7 @@ A = "-- ---------------------------------------------------------------- WSC1: t
 B = "function twai_bridge_tick()"
 sec = lua[lua.find(A):lua.find(B, lua.find(A))]
 check("20 bridge: version line, kind wallcheck out of the cap= line, the tick keeps running for the marker",
-      "2026-12-21g WSH1" in lua and 'NEW_KINDS[#NEW_KINDS + 1] = "wallcheck"' in lua and 'k ~= "wallcheck" then' in lua
+      "2026-12-21g WSH1" in lua and 'NEW_KINDS[#NEW_KINDS + 1] = "wallcheck"' in lua and 'k ~= "wallcheck" and' in lua
       and "twai_wsc.hold or twai_wsc.chold" in lua and "function twai_wsc.check(" in sec)
 NAMES = ["a fitting item passes, one log line", "the neighbouring wall piece of the same name 25 m away is refused",
          "the dead body placeholder is refused", "guard off or no verdict (item missing): the number as before, no marker",

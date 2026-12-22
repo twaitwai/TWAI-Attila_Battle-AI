@@ -48,6 +48,7 @@ CODE = os.path.join(TWAI, "twai_mod", "code")
 PACK_DIR = os.path.join(TWAI, "twai_mod", "pack")
 if CODE not in sys.path:
     sys.path.insert(0, CODE)
+import twai_arcshot as ARC   # noqa: E402  ARC1: high arc arrows (local pack only)
 import twai_game as GM   # noqa: E402  ATT2: pack name, vanilla pack order
 
 PACK_NAME = GM.PACK_NAME
@@ -420,6 +421,7 @@ def build_local(game, out, code=CODE):
         return out, ["refused %s: %s" % (out, why)], False, {}
     try:
         ents, origin = local_sources(game, code)
+        ents = list(ents) + ARC.pack_entries(game, os.path.dirname(os.path.abspath(out)))      # ARC1: high arc arrows
     except OSError as e:
         return out, ["source missing: %s" % e], False, {}
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

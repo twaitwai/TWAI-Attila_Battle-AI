@@ -354,7 +354,7 @@ def _push(sa, m, st, g, u, gp, dg, veh, d, add, now):
             return
     else:
         g["far"] = None
-    p = g["out"]
+    p = __import__("twai_engineroute").via(sa, i, gp, g["out"])   # VWP1 (owner 22.12.): round rocks and houses
     add({"name": "Gallery %s" % uid, "units": [uid], "task": "move", "to": [p[0], p[1]], "shape": "free",
          "positions": [{"unit": uid, "x": p[0], "z": p[1]}], "run": False, "free_form": True},
         "pushes the gallery (vehicle %d) to wall piece %d (cover for the ladder or tower assault there)" % (i, g["k"]))

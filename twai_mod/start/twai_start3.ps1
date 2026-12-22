@@ -223,6 +223,17 @@ if ($p) {
     while ($weg -lt $gone) {
         Start-Sleep 1
         if (Get-Process -Name $procFound -ErrorAction SilentlyContinue) { $weg = 0 } else {   # ATT64: the process that was found
+            # ATT64 fix 22.12.: the launcher of one build can start another build: follow the game that runs now
+            $q = Get-Process -Name $procNames -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($q) {
+                $procFound = "$($q.ProcessName)"; $weg = 0
+                Write-Host "The game goes on as $procFound. TWAI stays on."
+                continue
+            }
+            # no game log since the start: only a launcher ran so far, the game may still be loading
+            $tl = Get-Item (Join-Path $xd "twai_log.txt") -ErrorAction SilentlyContinue
+            $played = $tl -and ([DateTimeOffset]$tl.LastWriteTimeUtc).ToUnixTimeSeconds() -ge $t0
+            $gone = if ($played -or $procNames.Count -lt 2) { 5 } else { 60 }
             $weg += 1
             # END1: countdown after the game is gone (a restart within $gone s keeps TWAI running)
             if ($weg -lt $gone) { Write-Host "$gameName ended. TWAI closes in $($gone - $weg) s ..." }

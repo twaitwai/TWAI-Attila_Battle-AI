@@ -38,7 +38,8 @@ def step(sa, st):
             if u.get("kind") == "cav" or not MC.missile(tac, u) or u.get("routing"):
                 continue
             inside = c is not None and c.is_inside(u["x"], u["z"]) is True
-            want = 0 if (inside or tac.elevated(u) is True) else 1
+            ram = __import__("twai_missram").keeps(sa, u["id"])   # MRM1: still wide on its way to the ram: it closes up
+            want = 0 if (ram or inside or tac.elevated(u) is True) else 1
             if u["id"] in (getattr(sa, "veh_crew", None) or {}).values() or (u.get("width") or 99) < _narrow():
                 m.pop(u["id"], None)   # fix 21.12.b: a carrier now, loose again at once after its drop
                 continue
@@ -48,7 +49,7 @@ def step(sa, st):
             lines.append("o=%s,loose,%d" % (u["id"], want))
             if r is None or r[0] != want:
                 tac.log(LBL + "%s %s" % (u["id"], "loose formation outside the walls" if want else
-                                         "close formation again (inside the walls or on the wall)"))
+                                         "close formation again (inside the walls, on the wall or going to the ram)"))
             m[u["id"]] = (want, now)
     except Exception as ex:  # noqa
         try:

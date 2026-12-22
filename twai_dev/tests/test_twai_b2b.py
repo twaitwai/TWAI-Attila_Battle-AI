@@ -159,6 +159,8 @@ T.B2B_ON = True
 HC.HC1_ON = True
 
 print("--- 5. rally step up ---")
+import twai_genabiltrip   # noqa: E402  GAP1 (22.12.) replaces this step-up (test_twai_gap1.py): switch off for section 5
+twai_genabiltrip.GAP1_ON = False
 
 
 def step(scores, waver, b2b=True):

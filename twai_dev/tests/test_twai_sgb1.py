@@ -229,9 +229,22 @@ b = Battle()
 out, busy = b.step((502, -334))
 ok_off = out == [] and not busy and b.lines() == []
 SGB.SGB1_ON = True
+SGB.SGB1_CITY_ON = False
 b = Battle(phase="city")
 out, busy = b.step((502, -334))
-check("switch off and phase city: no group, nobody busy (the riders stay on their slots)", ok_off and out == [] and not busy)
+check("switch off, and phase city with its switch off: no group, nobody busy", ok_off and out == [] and not busy)
+SGB.SGB1_CITY_ON = True
+b = Battle(phase="city")
+out, busy = b.step((502, -334))
+check("phase city, no gate open: the riders help the general (session 20261222_143026)", "A1.13" in helpers(out), helpers(out))
+b = Battle(phase="city")
+b.sa.open_gates = {"North gate"}
+out, busy = b.step((502, -334))
+check("phase city, a gate open: help against a threat at the general", "A1.13" in helpers(out), helpers(out))
+b = Battle(phase="city")
+b.sa.open_gates = {"North gate"}
+out, busy = b.step((354, -150))
+check("phase city, a gate open: an enemy at a flank guard slot only is no threat", out == [] and not busy, out)
 b = Battle()
 SGB._candidates, keep = (lambda *a, **k: 1 / 0), SGB._candidates
 out, busy = b.step((502, -334))

@@ -37,6 +37,7 @@ import twai_gallery as GAL  # SE2: one unit pushes each gallery to a ladder or t
 import twai_gatequeue as GQ  # GQ1: one unit after another through an open gate (switch ATT_GATE_QUEUE)
 import twai_stageslot as STS  # STS1: waiting places side by side, out of reach of towers and missiles (switch STS.STS1_ON)
 import twai_siegemiss as SGM  # SGM1: missiles keep out of tower range unless an assault works (switch SGM.SGM1_ON)
+import twai_siegecover as CVF     # CVF1 (owner 22.12.): missiles and missile cavalry follow the ladders (switch CVF.CVF1_ON)
 import twai_siegecav as SCV  # SCV1: the cavalry never rides ahead alone (switch SCV.SCV1_ON)
 import twai_siegegenbox as SGB  # SGB1: flank guard riders help the general (switch SGB.SGB1_ON)
 import twai_walldoor as WD    # WDR1: a blocked wall door: free units walk along the wall to a free one (ATT_WALL_DOOR)
@@ -91,7 +92,8 @@ ATT_GATE_GAP_M = 28.0               # docking pieces at least this far from gate
 ATT_REFUSE_S = 15                   # a unit with an assault order that got no 10 m closer to its building: no equipment
 ATT_CLIMB_WAIT_S = 45               # at the foot of the wall this long without getting up: no ladders (back to waiting)
 ATT_MISSILE_COVER_M = 120.0         # own missiles cover the assault from this distance to the wall
-ATT_GATE_OPEN_HEALTH = 0.05         # gate health from the bridge (b= lines) at most this: the gate is broken
+ATT_GATE_OPEN_HEALTH = 0.003        # gate health from the bridge (b= lines) at most this: the gate is broken. Fix 22.12.: was 0.05;
+                                    # a gate at 0.020 let nobody through (20261222_133930, _140541), broken gates read 0.000
 ATT_SALLY_M = 120.0                 # enemies outside the city this close to own units are fought (sally)
 ATT_SQUARE_M = 35.0                 # within this distance of the square's centre the square counts as reached
 ATT_CLIMB_M = 8.0                   # a unit that rose this much (own height history) stands on the wall
@@ -1057,6 +1059,8 @@ class SiegeAttack:
     # --- state of the city
     def gate_open(self, st, g):
         """Gate broken (bridge health) or taken from inside (Z13z3: sticky state of gate_update)."""
+        if __import__("twai_startgate").held(self, g):   # SOG1: broken at the start, the towers go to the wall first
+            return False
         if self.gate_broken(st, g):
             return True
         s = self.gate_state.get(g["name"])
@@ -1174,6 +1178,8 @@ class SiegeAttack:
 
     def step(self, st, foes, used):
         tac, c, now = self.tac, self.tac.city, st["tick"]
+        st = __import__("twai_farequip").view(self, st)   # FGE1 (owner 22.12.): equipment far from the army does not count
+        st = __import__("twai_ramswap").view(self, st)   # RSW1 (owner 22.12.): a shielded crew leaves its tower for the ram
         tac.update_ground(st)
         if self.sector is None:
             if tac.city_ok is not True:
@@ -1205,6 +1211,7 @@ class SiegeAttack:
         miss = [u for u in own if u not in general and u not in cav and u not in art and is_missile(role[u["id"]])]
         foot = [u for u in own if u not in general and u not in cav and u not in art and u not in miss]
         outside_foes = [e for e in foes if c.is_inside(e["x"], e["z"]) is not True and tac.elevated(e) is not True]
+        __import__("twai_startgate").update(self, st, foot)   # SOG1 (owner 22.12.): a gate broken at the start waits for the towers
         self.gate_update(st, foes)
         opened = [g for g in c.gates if self.gate_open(st, g)]
         for g in opened:
@@ -1240,6 +1247,7 @@ class SiegeAttack:
         # sally: enemies outside the city close to own units are fought by the nearest units (never by the carriers)
         busy = set()
         locked = self.locked(st) if ATT_LOCK_ON else set()
+        foot, miss = __import__("twai_ramswap").orders(self, st, foot, miss, add, busy)   # RSW1: nobody else commands them
         for e in outside_foes:
             near = [u for u in foot + cav if u["id"] not in busy and u["id"] not in self.jobs
                     and not (RAMHOLD_ON and u["id"] in self.reocc)   # RM1 fix 21.12.: a take-over walker is a carrier
@@ -1252,11 +1260,18 @@ class SiegeAttack:
         self._sgb1_foot = foot   # SGB1b: the foot the hook below may use as helpers
         for g, why in SGB.groups(self, st, foes, cav, busy, now, general):   # SGB1 (owner 21.12.): free riders help the general
             add(g, why)
+        for g, why in __import__("twai_gateway").groups(self, st, foes, cav, busy, now):   # GAW1 (owner 22.12.): riders burn a gate
+            add(g, why)
+        __import__("twai_genabiltrip").threat(self, st, general, busy)   # GAP1: SGC1 and SGB1 go before the trip
         foot = [u for u in foot if u["id"] not in busy]
         cav = [u for u in cav if u["id"] not in busy]
+        __import__("twai_engineroute").note(self, st)   # VWP1
+        __import__("twai_ramhand").step(self, st)   # RGH1: take-backs (gate open, crew routs) before any other rule
         import twai_cityatt as CA     # SG1 city.11: all siege equipment lost, no gate open: withdraw or burn a gate
         if CA.step(self, st, [u for u in own if u["id"] not in used], foes, add):
             return groups
+        foot, miss = __import__("twai_missram").split(self, st, foot, miss)   # MRM1: a missile ram crew counts as foot
+        foot = __import__("twai_startgate").drops(self, st, foot, add)   # SOG1: no tower or ladder is dragged to a gate
         # --- assault jobs: who carries equipment
         if self.phase in ("assault", "breach", "city"):
             import twai_enginelost as SE1     # SE1: crew of a lost engine back to the staging line (switch SE1_ON)
@@ -1267,7 +1282,8 @@ class SiegeAttack:
             # Z13v: carriers keep their equipment and get no formation order (a width order may make them leave it)
             for u in foot:
                 if self.kinds.get(u["id"]) in ("tower", "ram", "engine") and u["id"] not in used and not MPW.leads(self, u["id"]):
-                    if ATT_RAM_HANDS_OFF and self.kinds.get(u["id"]) == "ram" and not MPW.commanded(tac, u["id"]):
+                    if (ATT_RAM_HANDS_OFF and self.kinds.get(u["id"]) == "ram" and not MPW.commanded(tac, u["id"])
+                            and not __import__("twai_ramhand").RGH1_ON):   # RGH1: TWAI steers every ram from the start
                         self.hands_off(u["id"], True)
                         add({"name": "Ram %s" % u["id"], "units": [u["id"]], "task": "keep"},
                             "ram crew with the game AI from the start (never commanded, the game rams)")
@@ -1298,6 +1314,7 @@ class SiegeAttack:
         # Z13x: siege vehicles without crew (v= lines of the bridge) get a new one from the waiting foot
         __import__("twai_misscrew").step(self, st)   # MSC1 (owner 21.12.): a missile crew drops its vehicle first
         __import__("twai_towersync").step(self, st, foes)   # TS1 (owner 21.12.): towers and ladders set off together
+        __import__("twai_ramfirst").step(self, st)   # RFT1 (owner 22.12.): the ram works before towers and ladders dock
         self.update_vehicles(st, rest)
         for u in rest:
             r = self.reocc.get(u["id"])
@@ -1307,6 +1324,8 @@ class SiegeAttack:
                 add({"name": "Crew %s" % u["id"], "units": [u["id"]], "task": "occupy", "vehicle": r["i"], "run": True},
                     "takes over the %s (vehicle %d) that lost its crew" % (self.veh_kind.get(r["i"], "equipment"), r["i"]))
         rest = [u for u in rest if u["id"] not in used]
+        rest = __import__("twai_towerkeep").step(self, st, rest, add)   # TKH1 (owner 21.12.): a holder keeps its tower
+        rest = __import__("twai_missram").after(self, st, rest, miss, used, add, foes, cav)   # MRM1 (owner 22.12.)
         # Z13z4 (owner G13w3: the galleries stood unused; they go with the ladders and towers, more units walk right
         # behind them under cover)
         if GAL.SE2_ON:
@@ -1330,6 +1349,7 @@ class SiegeAttack:
         for u in rest:
             f = self.follow.get(u["id"])
             if f:
+                __import__("twai_towerfoot").watch(self, u, f, now)   # TFW1: one log line when it walks away from its tower
                 if f.get("zone") and tac.zone_ok():
                     add({"name": "Follow %s" % u["id"], "units": [u["id"]], "task": "zone", "to": list(f["to"]), "run": True},
                         "goes up over the docked tower at wall piece %d (occupy_zone on the walkway)" % f["k"])
@@ -1385,7 +1405,15 @@ class SiegeAttack:
             add({"name": "Ram %s" % u["id"], "units": [u["id"]], "task": "keep"},
                 "ram crew with the game AI from the start (never commanded): it rams %s %d" % (j["what"], j["k"]))
             return
+        if __import__("twai_ramhand").group(self, j, u, add):   # RGH1: released ram crew, or a ram waiting for the towers
+            return
+        if __import__("twai_missram").hold(self, j, u, add):   # MRM1: the missile ram crew sets off with the towers
+            return
+        if __import__("twai_ramfirst").hold(self, j, u, add):   # RFT1: they wait for the ram
+            return
         if __import__("twai_towersync").hold(self, j, u, add):   # TS1: together, no tower far ahead (not in bow reach)
+            return
+        if __import__("twai_engineroute").lead(self, j, u, add):   # VWP1 (owner 22.12.): round rocks and houses by waypoints
             return
         __import__("twai_recrewdock").step(self, j, u)   # RCD1: a take-over crew occupies its tower again first, a tower that did not start goes to the game AI
         if __import__("twai_ladgame").hand(self, j, u, max(1, j.get("since") or 1)):   # LG1
@@ -1512,7 +1540,9 @@ class SiegeAttack:
                      "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"])},
                     "missiles in front of the staging line")
                 continue
-            o = SGM.missile_order(self, st, u, i, miss, stage, fwd, lat, gate, foes, opened) if SGM.SGM1_ON else None
+            o = CVF.order(self, st, u, miss, stage, foes, opened)     # CVF1 (owner 22.12.): follow the ladders, cover fire
+            if o is None and SGM.SGM1_ON:
+                o = SGM.missile_order(self, st, u, i, miss, stage, fwd, lat, gate, foes, opened)
             if o is not None:     # SGM1 (owner 21.12.): no move-up into tower range without a working assault
                 add(o[0], o[1])
                 continue
@@ -1542,7 +1572,10 @@ class SiegeAttack:
                     "artillery shoots %s" % gate["name"])   # WSC1: the gate's spot and name
         # cavalry: flanks of the staging line, into the city only when a gate is open and the foot is inside
         cin = SCV.cav_in(self, st, foes, entry)   # SCV1 fix 21.12. b: phase city, or a too weak foot takes the riders along
-        gq = GQ.mounted(self, st, foes, cav, [g for g in general if self.phase == "city"], entry, add) if (   # GQ1b: riders
+        if not cin:
+            CVF.riders(self, st, miss, cav, stage, foes, opened, used, add)   # CVF1: missile cavalry gives cover fire too
+        import twai_genabiltrip as GAP   # GAP1: the general's trip for rally and inspire
+        gq = GQ.mounted(self, st, foes, cav, [g for g in general if self.phase == "city" and not GAP.outside(self, g)], entry, add) if (   # GQ1b: riders
             ATT_GATE_QUEUE and cin) else None   # and the general only through a free gate, riders one at a time
         cq = SCV.ready(self, st, foes, cav, gq, entry, used, add)   # SCV1: admitted riders gather, then ride together
         if ATT_SPREAD and cin and getattr(self, "spread", None) is not None:
@@ -1573,6 +1606,10 @@ class SiegeAttack:
             else:
                 p = STS.general(self, st, u, stage, fwd, lat, gate, foes)
                 why = "General behind the staging line"
+            tr = GAP.siege(self, st, foes, u, p, gate, gq, cin)   # GAP1: a trip for rally or inspire goes before the slot
+            if tr:
+                add(*tr)
+                continue
             add({"name": "General %s" % u["id"], "units": [u["id"]], "task": "move", "to": list(p), "shape": "free",
                  "positions": [{"unit": u["id"], "x": p[0], "z": p[1]}], "face": list(gate["pos"]),
                  "engage_within_m": 40}, why)
@@ -2199,6 +2236,7 @@ class SiegeAttack:
             ci, t0 = j["claim"]
             v = (st.get("vehicles") or {}).get(ci)
             at = v is not None and dist(pos(u), (v["x"], v["z"])) <= ATT_VEH_NEAR_M and (w or 99) < EQUIP_WIDTH_M
+            at = at or __import__("twai_ramhand").on_ram(self, st, u, ci)   # RGH1: a ram crew trails behind its ram
             if (at and now - t0 >= ATT_CLAIM_HOLD_S) or now - t0 >= ATT_CLAIM_MAX_S:
                 j.pop("claim")
                 j["since"], j["start_d"] = now, d
@@ -2310,6 +2348,8 @@ class SiegeAttack:
             tac.log("Siege attack: %s is done at %s (open), goes in with the others%s" % (
                 uid, g["name"], " (TWAI takes it back from the game AI)" if j.get("game") else ""))
             return True
+        if __import__("twai_ramhand").tend(self, st, u, j, g, d):
+            return True      # RGH1 (owner 22.12.): TWAI steers the ram, the game AI gets it about 50 m before the gate
         if RAMKEEP_ON and RK.tend(self, st, u, j, g, d):
             return True      # RM1: the ram crew is kept on its ram (melee, take-back, no second hand-over)
         if j.get("hands") is not None:
@@ -2355,12 +2395,16 @@ class SiegeAttack:
             elif h is not None and j.get("gate_h") is not None and j["gate_h"] - h >= ATT_RAM_GATE_DROP:
                 j["gate_t"], j["gate_h"] = now, h      # it rams: the clock starts again
             elif now - j["gate_t"] >= ATT_RAM_GATE_S:
+                if __import__("twai_ramhand").again(self, j, uid, d, now):   # RGH1: the hand-over is RGH1's
+                    return
                 j["game"] = now
                 tac.log("Siege attack: %s stood %d s at the gate %d with its ram, gate health %s -> %s: handed to the "
                         "game AI" % (uid, ATT_RAM_GATE_S, j["k"], j.get("gate_h"), h))
         elif MPW.push(self, j, d, now, uid, crew):   # MPW1: attack_building does not move it, a move order does
             return
         elif now - j["direct"] >= ATT_RAM_DIRECT_S and j["start_d"] - d < ATT_RAM_DIRECT_GAIN_M:
+            if __import__("twai_ramhand").again(self, j, uid, d, now):   # RGH1: no hand-over this far out
+                return
             j["game"] = now
             tac.log("Siege attack: %s did not move its ram %.0f m towards the gate %d in %d s with attack_building: "
                     "handed to the game AI" % (uid, ATT_RAM_DIRECT_GAIN_M, j["k"], ATT_RAM_DIRECT_S))
@@ -2377,6 +2421,7 @@ class SiegeAttack:
             RK.own_gate(self, st, foot, gate)   # RM1 fix 21.12.: a second ram the game AI drives gets its gate as job
         if self.phase not in ("assault", "breach"):
             return
+        __import__("twai_dockmore").widen(self, st, foot, gate)   # DCK1 (owner 22.12.): a dock for every tower and ladder
         taken = {j["k"] for j in self.jobs.values()}
         free_docks = [(p, f) for p, f in self.sector["docks"] if p["k"] not in taken]
         gate_taken = any(j["what"] == "gate" and (not RAMGATE_ON or j["k"] == gate["k"])   # RM1 fix 21.12.: a ram
@@ -2406,7 +2451,8 @@ class SiegeAttack:
                                       "start_d": dist(pos(u), gate["pos"])}
                 gate_taken = True
                 if (ATT_RAM_HANDS_OFF and kind == "ram" and u["id"] not in self.hands_tried
-                        and not MPW.commanded(tac, u["id"])):   # MPW1: the game AI does not lead a commanded crew
+                        and not MPW.commanded(tac, u["id"])   # MPW1: the game AI does not lead a commanded crew
+                        and not __import__("twai_ramhand").RGH1_ON):   # RGH1: TWAI steers every ram from the start
                     self.hands_tried.add(u["id"])
                     self.hands_off(u["id"], True)
                     self.jobs[u["id"]]["hands"] = now
@@ -2420,7 +2466,9 @@ class SiegeAttack:
             if not free_docks:
                 continue
             # TWX1 (owner test 20261221_195615): towers go to their pieces side by side (may swap two jobs), else the nearest
-            p, f = __import__("twai_towerorder").pick(self, st, u, free_docks) or min(free_docks, key=lambda pf: dist(pos(u), pf[1]))
+            p, f = (__import__("twai_dockmore").pick(self, u, free_docks)   # DCK1: the widened search's own order
+                    or __import__("twai_towerorder").pick(self, st, u, free_docks)
+                    or min(free_docks, key=lambda pf: dist(pos(u), pf[1])))
             free_docks.remove((p, f))
             self.jobs[u["id"]] = {"what": "wall piece", "k": p["k"], "pos": tuple(p["pos"]), "since": now,
                                   "start_d": dist(pos(u), p["pos"])}
@@ -2516,6 +2564,7 @@ class SiegeAttack:
                 tac.log("Siege attack: %s took over vehicle %d (%s)%s" % (
                     uid, r["i"], kind, " and goes on to %s %d" % (j["what"], j["k"]) if j else ""))
                 __import__("twai_recrewdock").took_over(self, uid, r["i"], now)   # RCD1: a take-over crew, not a deployment crew
+                __import__("twai_missram").took_over(self, st, uid, r["i"])   # MRM1: a ram crew gets its gate order at once
             elif now - r["since"] >= ATT_REOCC_MAX_S:
                 self.reocc.pop(uid)
                 self.no_reocc.add(uid)
@@ -2555,6 +2604,8 @@ class SiegeAttack:
                 cands = [u for u in cands if u.get("kind") == "inf"] or cands
             if __import__("twai_misscrew").MSC1_ON:   # MSC1 (owner 21.12.): never a missile unit for any vehicle
                 cands = [u for u in cands if __import__("twai_misscrew").melee(self.tac, u)]
+            if ram and not cands:
+                cands = __import__("twai_missram").take(self, st, i)   # MRM1 (owner 22.12.): a missile unit takes the ram
             if not cands:
                 continue
             u = min(cands, key=lambda w: dist(pos(w), p))

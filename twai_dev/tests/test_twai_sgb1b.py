@@ -264,9 +264,11 @@ check("a mixed end line names both groups", b.lines()[-1] == "SGB1: E1.1 is gone
       "A1.9 back to the siege order", b.lines()[-1])
 
 print("--- 9. phase city, switch off")
+SGB.SGB1_CITY_ON = False
 b = Battle(phase="city")
 out, busy = b.step()
-check("phase city: nothing", out == [] and not busy)
+check("phase city, its switch off: nothing", out == [] and not busy)
+SGB.SGB1_CITY_ON = True
 SGB.SGB1B_ON = False
 b = Battle()
 b.need = 1

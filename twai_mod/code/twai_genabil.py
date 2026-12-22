@@ -39,6 +39,7 @@ import time
 
 import twai_strength as STR1M   # STR1 fix 09.12.: banner ratio from stats with the global switch
 import twai_breakuse as BU   # GA3: H1 break score of own units (B2b's accessor; it does not import twai_tactics)
+import twai_genabiltrip as GAP   # GAP1: the trip for rally and inspire, Attila's data times (switch GAP.GAP1_ON)
 
 # ability name (as Claude says it) -> keys in preference order
 NAMES = {
@@ -249,6 +250,7 @@ class GenAbil:
         self.log = log or (lambda s: None)
         self.info = dict(INFO)
         self.names = {}
+        self.gap_rows = set()   # GAP1: keys whose info row is the game's own data
         if abil_path:
             try:
                 with open(abil_path, "r", encoding="utf-8") as f:
@@ -257,6 +259,7 @@ class GenAbil:
                             self.info[k] = (v.get("effect_range", 0) or 0, max(0, v.get("recharge_time", 0) or 0),
                                             max(0, v.get("active_time", 0) or 0), v.get("num_uses", -1))
                             self.names[k] = (v.get("name") or k).split("\n")[0]
+                            self.gap_rows.add(k)
             except (OSError, ValueError):
                 pass
         self.avail = {}        # key -> source
@@ -405,6 +408,8 @@ class GenAbil:
 
     def inspire_reach(self, key):
         """GA3 fix: the real inspire reach: the smaller of the data range and GA3_INSPIRE_RANGE_M, minus the margin."""
+        if GAP.row(self, key):   # GAP1: Attila: the data range, no Rome II clamp
+            return self.reach(key)
         return max(0.0, min(self.info.get(key, (75,))[0] or 75, GA3_INSPIRE_RANGE_M) - REACH_MARGIN_M)
 
     def inspire_cover(self, st, tac, g, p, key, cands):
@@ -429,7 +434,7 @@ class GenAbil:
             return False        # GA3: stopped after 3 refusals, or waiting for its retry
         if key in self.probe and key not in self.confirmed and n >= 1:
             return False        # a probe is sent once; the game's answer decides (report)
-        if GA3_ON and key in GA3_CD:
+        if GA3_ON and key in GA3_CD and not GAP.row(self, key):   # GAP1: Attila: the data recharge
             rech = GA3_CD[key]  # GA3: owner cooldown; no use limit, the game's refusals stop it
         elif uses is not None and uses >= 0 and n >= uses:
             return False
@@ -549,7 +554,7 @@ class GenAbil:
                 self.log("GA3: %s refused %d times in a row after %d accepted uses: off for the rest of the battle"
                          % (key, g["streak"], g["ok"]))
             else:
-                cd = GA3_CD.get(key, self.info.get(key, (75, 240, 60, 3))[1])
+                cd = GAP.cooldown(self, key)
                 g["next"] = max(sent + GA3_RETRY_FLOOR_S, (g["act"] if g["act"] is not None else -1e9) + cd)
                 self.log("GA3: %s refused after %d accepted uses (not ready or used up, not 'not supported'): "
                          "refusal %d of %d, retry at tick %.0f" % (key, g["ok"], g["streak"], GA3_REFUSE_MAX, g["next"]))
@@ -589,6 +594,7 @@ class GenAbil:
         now = st["tick"]
         out = []
         gens = [u for u in tac.own(st) if tac.is_general(u) and u.get("kind") != "ship"]
+        GAP.tick(self, st, tac)
         out += self.stand_lines(st, tac, foes)
         if not gens or not self.avail:
             self.requests = [r for r in self.requests if now - r[1] < REQUEST_WAIT_S] if gens else []
@@ -611,6 +617,10 @@ class GenAbil:
         # 2. reflexes
         if key is None:
             key, why = self.reflex(st, tac, foes, g, gp, now)
+            if key not in GA3_RALLY_KEYS + GA3_INSPIRE_KEYS:   # GAP1: a trip in reach of its units uses it at once
+                w = GAP.want(self, st, tac, foes, g, gp, now)
+                if w:
+                    key, why, self._ga3_ids = w
         if key and GA3_ON and self.ga3_blocked(key, st, tac, gp, now):
             key, why = None, None        # GA3: the other ability works on these units already (an order waits)
         if key and req is not None and req in self.requests:
@@ -625,6 +635,7 @@ class GenAbil:
             self.last_any = now
             self.sent_log.append((now, g["id"], key, why))
             self.log("General ability: %s %s - %s" % (g["id"], self.names.get(key, key), why))
+            GAP.sent(self, st, tac, foes, g, gp, key, now)
         self._ga3_ids = None
         return out
 
@@ -645,7 +656,7 @@ class GenAbil:
             if not c:
                 continue
             same = key in keys
-            if (same and now - c[0] < GA3_ACTIVE_S) or (not same and now - c[0] < GA3_OVERLAP_S and ids & c[1]):
+            if (same and now - c[0] < GAP.active_s(self, key)) or (not same and now - c[0] < GA3_OVERLAP_S and ids & c[1]):
                 if (key, fam, c[0]) not in self._ga3_held:      # once per use that holds it back
                     self._ga3_held.add((key, fam, c[0]))
                     self.log("GA3: %s held back: %s %.0f s ago on %s" % (
@@ -705,6 +716,11 @@ class GenAbil:
                    + [u for u in near if u not in imp and self.ga3_low(tac, u, foes, now, GA3_WAVER_AT)])
             need_rally = bool([u for u in wav if u in imp]) or len(wav) >= 2 or rout_men >= ROUT_MEN
             needy = [u for u in fighting if u in imp or self.ga3_low(tac, u, foes, now, GA3_INSPIRE_AT)]
+            if GAP.on():   # GAP1 (owner 22.12.): routing units never count; rally only for low units in melee
+                routers, rout_men = [], 0
+                wav = sorted(GAP.low(self, tac, near, foes, now), key=lambda u: u not in imp)
+                need_rally = bool([u for u in wav if u in imp]) or len(wav) >= 2
+                needy = [u for u in needy if GAP.fighting(tac, u, foes)]
             need_inspire = (len(needy) >= INSPIRE_UNITS and sum(u["men"] for u in needy) >= INSPIRE_MEN
                             and any(self.ga3_low(tac, u, foes, now, GA3_INSPIRE_AT) or self.ga3_losing(tac, u, foes, now)
                                     for u in needy))   # owner 07.12.: sparingly, one of them shaken or losing
@@ -787,6 +803,8 @@ class GenAbil:
     def step_spot(self, g, spot, st, tac, foes, keep=None):
         """Where the general stands instead of `spot` when a wavering unit is just out of reach and it is safe, else None.
         GA3s: also for inspire; `keep` (ring_keep) clamps the spot into a village or fort square or the city, or None."""
+        if GAP.trips_on():   # GAP1: the trip; `spot` is the normal place he returns to
+            return GAP.step(self, g, spot, st, tac, foes, keep)
         if not GA3S_ON:
             return self.rally_step(g, st, tac, foes)
         now = st["tick"]
@@ -929,13 +947,13 @@ def ring_keep(centre, slots=(), margin=GA3S_RING_IN_M, inside=None):
     return keep
 
 
-def step_at(tac, st, g, foes, keep=None):
+def step_at(tac, st, g, foes, keep=None, home=None):
     """GA3s hook for the village, fort and siege general: the step-up spot or None (switch off, no GenAbil, error)."""
     ga = getattr(tac, "gabil", None)
     if not GA3S_ON or ga is None or g is None:
         return None
     try:
-        return ga.step_spot(g, None, st, tac, foes, keep)
+        return ga.step_spot(g, home, st, tac, foes, keep)
     except Exception as ex:  # noqa: BLE001
         if not getattr(ga, "_ga3s_err", False):
             ga._ga3s_err = True

@@ -14,6 +14,8 @@ GA.GA3_INSPIRE_RANGE_M = 75.0
 GA.GA3_INSPIRE_TARGETS = {}
 GA.GA3_INSPIRE_TARGETS_DEFAULT = 99
 import twai_tactics as T
+# GAP1 (22.12.): these checks test the GA3s step-up, which GAP1 replaces with a trip (test_twai_gap1.py): switch off here
+GA.GAP.GAP1_ON = False
 
 MOD_CODE = os.path.dirname(os.path.abspath(__import__("twai_paths").__file__))   # runtime code (twai_mod/code)
 DB = T.UnitDB(os.path.join(MOD_CODE, "twai_units.json"))

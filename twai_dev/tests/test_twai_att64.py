@@ -261,6 +261,10 @@ with open(ps1, encoding="utf-8", errors="replace") as f:
     st = f.read()
 bat = os.path.join(os.path.dirname(os.path.dirname(CODE)), "2 Start TWAI.bat")
 bat_ok = os.path.isfile(bat) and "%*" in open(bat, encoding="utf-8", errors="replace").read()
+if "$procFound = \"$($q.ProcessName)\"" in st or os.path.isfile(os.path.join(CODE, "twai_game.py")):
+    loop = st[st.index("while ($weg -lt $gone)"):]
+    check("24b starter: a launcher that hands over to another build does not end TWAI (follows every known process)",
+          "Get-Process -Name $procNames" in loop and "$procFound = " in loop and "{ 5 } else { 60 }" in loop)
 check("24 starter: waits for either process and watches the found one; uses an installed build without a question (asks only with --ask); launches the exe with its folder; picks with --since; "
       "the .bat passes --ask on",
       "Get-Process -Name $procNames" in st and "Get-Process -Name $procFound" in st

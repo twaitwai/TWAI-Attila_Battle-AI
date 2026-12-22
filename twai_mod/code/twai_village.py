@@ -2108,6 +2108,10 @@ def _attack(tac, st, s, m, foes, used, now):
             spot = _add(_add(main["pt"], main["out"], VIL1_STAGE_M + 25.0), lat, (mi - 0.5) * 20.0)
             mi += 1
             _shoot_or_stand(tac, s, out, used, u, spot, main["pt"], foes, "missiles %s" % u["id"], now)
+        elif r == "missile_cav" and w == SRC and __import__("twai_siegecover").village(
+                tac, s, m, out, used, u, gs[mi % len(gs)], want[gs[mi % len(gs)]["name"]], mi // len(gs), foes, now,
+                sys.modules[__name__]):   # CVF1 (owner 22.12.): missile cavalry shoots and follows its gap's foot
+            mi += 1
         elif r in RIDERS and _is_cav(tac, u):
             e = _nearest(u, engaged, within=300.0)
             if e is not None and not _vc().rider_go(tac, st, u, e, foes):   # VIL3: force check, else it lurks

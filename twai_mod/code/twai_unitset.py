@@ -18,6 +18,7 @@ import json
 import os
 import re
 
+import twai_game as GM
 import twai_paths as P
 
 MANIFEST = "twai_unitsets.json"
@@ -33,7 +34,8 @@ def read_used_mods(game_dir):
         txt = P.mod_list_text(P.used_mods_path(game_dir))   # ATT64, ATTEE: newest of the lists; plain pack names are accepted
     except OSError:
         return None
-    return re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', txt, re.M)
+    names = re.findall(r'(?:^|;)\s*mod\s+"([^"]+)"', txt, re.M)
+    return [n for n in names if n.lower() != GM.PACK_NAME.lower()]     # ARC1: TWAI's own arrow tables are no mod data
 
 
 def load_manifest(game_dir):

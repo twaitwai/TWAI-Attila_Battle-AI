@@ -677,6 +677,7 @@ NEW_KINDS[#NEW_KINDS + 1] = "mapfp"   -- VIL1 fix 15.12.: building fingerprint, 
 NEW_KINDS[#NEW_KINDS + 1] = "ng1probe"   -- NG1 fix 14.12.: ability probe, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "wallscan"   -- WSC1 21.12.: the game's wall pieces by name, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "wallcheck"   -- WSH1 21.12.: one-item name and spot check of a shifted wall piece, crash guard only, not in the cap= line
+for w = 1, 8 do NEW_KINDS[#NEW_KINDS + 1] = "gatepart" .. w end   -- GAW1 22.12.: parts of a gate for attack_building on a gate, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "loose"   -- LSF1 21.12.: o=ID,loose,1|0 = change_formation_spacing, in the cap= line after end (Python: missiles outside)
 local newk = {}
 
@@ -741,7 +742,7 @@ caps_line = function()
 	if not newk.zone then newk_setup() end
 	local on = {}
 	if not ammo.off then on[#on + 1] = "shot" end
-	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" and k ~= "loose" and k ~= "wallscan" and k ~= "wallcheck" then on[#on + 1] = k end end
+	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" and k ~= "loose" and k ~= "wallscan" and k ~= "wallcheck" and string.sub(k, 1, 8) ~= "gatepart" then on[#on + 1] = k end end
 	if bend.on then on[#on + 1] = "end" end   -- SPD2: the bridge writes end=1 when the battle is over
 	if not newk.sa.off and ownsa.ok() then on[#on + 1] = "own_sa" end   -- PH4: field 20 for own units too
 	if NG1_PROBE_ON and ng1_ok and ng1_ok() then on[#on + 1] = "gen_sa" end   -- NG1 fix 14.12. (b): gen flag from the ability
@@ -1583,6 +1584,9 @@ local function exec(f)
 		if not b then return "unknown building " .. tostring(k) end
 		-- Z13z4 (owner G13w3: a gate is rammed or burnt only with melee selected; in fire mode the order does
 		-- nothing): o=A1.5,attack_building,<k>,<gait>,melee sets uc:melee(true) first
+		for i = 4, #f do   -- GAW1 22.12.: ,way=<n> names the part of the gate (twai_gwy)
+			if string.sub(f[i], 1, 4) == "way=" then return twai_gwy.call(id, uc, b, k, tonumber(string.sub(f[i], 5))) end
+		end
 		if f[4] == "melee" or f[5] == "melee" then set_melee(id, uc, true) end
 		return do_attack_building(uc, b, k) and "ok" or "attack_building failed"
 	elseif cmd == "ammo" then
@@ -4027,6 +4031,43 @@ function twai_wsc.resolve(k, at)
 	return e.k
 end
 
+-- GAW1 22.12. (owner: riders shall burn a second gate, rams ram on the attack order in melee mode): attack_building(b) on a
+-- gate raises no error but does nothing. Session 20261222_150618: attack_building(b, true) answered "building piece index
+-- out of range", so the second argument is the number of a part of the building. Python names it (,way=<n>). One crash
+-- guard kind per part (gatepart<n>); its marker stays HOLD ticks, a crash may come about a second after the call.
+twai_gwy = {HOLD = 4, MAX = 8, marks = {}, said = {}}
+
+function twai_gwy.call(id, uc, b, k, n)
+	local G = twai_gwy
+	if not n or n < 1 or n > G.MAX then return "attack_building: unknown part " .. tostring(n) end
+	local kind = "gatepart" .. n
+	if not newk[kind] then newk_setup() end
+	local g = newk[kind]
+	if g.off then
+		if not G.said[kind] then G.said[kind] = true; log("GAW1: part " .. n .. " is off: " .. tostring(g.why)) end
+		return kind .. " is off"
+	end
+	if not g.tested then
+		g.tested = true
+		newk_mark(kind, "part " .. n .. " on " .. id .. " building " .. k .. " at tick " .. tick)
+		G.marks[kind] = tick + G.HOLD
+	end
+	melee_state[id] = nil   -- the melee mode is set again with every order
+	set_melee(id, uc, true)
+	local ok, err = pcall(function() uc:attack_building(b, n) end)
+	if not G.said[kind] then
+		G.said[kind] = true
+		log("GAW1: attack_building part " .. n .. " on " .. id .. ", building " .. k .. ": " .. (ok and "no error" or tostring(err)))
+	end
+	return ok and "ok" or "attack_building part " .. n .. " failed: " .. tostring(err)
+end
+
+function twai_gwy.tick()
+	for kind, t in pairs(twai_gwy.marks) do
+		if tick >= t then twai_gwy.marks[kind] = nil; newk_mark(kind, "") end
+	end
+end
+
 function twai_wsc_tick()
 	local W = twai_wsc
 	if W.hold and tick >= W.hold then W.hold = nil; newk_mark("wallscan", "") end
@@ -4080,6 +4121,7 @@ function twai_bridge_tick()
 			log("ERR mapfp " .. tick .. ": " .. tostring(errf))
 		end
 	end
+	if twai_gwy and next(twai_gwy.marks) then pcall(twai_gwy.tick) end   -- GAW1: crash guard markers of the gate order forms
 	if twai_wsc and (not twai_wsc.done or twai_wsc.hold or twai_wsc.chold) then   -- WSC1 21.12.: the game's wall pieces, outside the main pcall
 		local okw, errw = pcall(twai_wsc_tick)
 		if not okw then
@@ -4110,7 +4152,7 @@ function twai_bridge_tick()
 	end)
 end
 
-log("twai_battle4f.lua loaded (version 2026-12-21g WSH1: one-item check of a shifted wall piece (kind wallcheck, twai_wallcheck_off.txt); 2026-12-21f LSF1 fix: o=ID,loose,1|0 = change_behaviour_active(change_formation_spacing) (kind loose); 2026-12-21d WSC1 scan off by default (twai_wallscan_on.txt turns it on; it stopped the bridge timer); 2026-12-21c WSC1 fix: 40 items a tick from the front and the end, walls and gates; 2026-12-21b WSC1: attack_building on a wall piece by name and spot (at= field), the game's walls read once per battle, kind wallscan, twai_wallscan_off.txt; 2026-12-17 ATTFIX2: NG1 keys att_gen_* (Attila general abilities); 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles; 2026-12-20 WDG1: heartbeat watchdog, hb= line in twai_orders.txt, 30 s without a new one release the units, state line wd=, off with twai_watchdog_off.txt; 2026-12-21 TK2: two-step takeover, the first command for a unit taken from the game AI waits 2 ticks, off with twai_takeover_off.txt)")
+log("twai_battle4f.lua loaded (version 2026-12-22b GAW1: attack_building(b, part) on a gate (,way=<n>, kinds gatepart1 to 8); 2026-12-21g WSH1: one-item check of a shifted wall piece (kind wallcheck, twai_wallcheck_off.txt); 2026-12-21f LSF1 fix: o=ID,loose,1|0 = change_behaviour_active(change_formation_spacing) (kind loose); 2026-12-21d WSC1 scan off by default (twai_wallscan_on.txt turns it on; it stopped the bridge timer); 2026-12-21c WSC1 fix: 40 items a tick from the front and the end, walls and gates; 2026-12-21b WSC1: attack_building on a wall piece by name and spot (at= field), the game's walls read once per battle, kind wallscan, twai_wallscan_off.txt; 2026-12-17 ATTFIX2: NG1 keys att_gen_* (Attila general abilities); 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles; 2026-12-20 WDG1: heartbeat watchdog, hb= line in twai_orders.txt, 30 s without a new one release the units, state line wd=, off with twai_watchdog_off.txt; 2026-12-21 TK2: two-step takeover, the first command for a unit taken from the game AI waits 2 ticks, off with twai_takeover_off.txt)")
 pcall(function()
 	local r = open("twai_record.txt", "r")
 	if r then r:close(); record = true end

@@ -283,6 +283,8 @@ def _join(tac, st, sa, u, used):
     if uid in used or TRIP.rt(u, "T01-294", "twai_late._join") or uid in sa.follow or uid in sa.jobs or uid in sa.no_follow \
             or uid in (getattr(tac, "hands_off", None) or ()) or (sa.burn and uid in sa.burn.get("units", ())):
         return
+    if __import__("twai_towerkeep").blocked(sa, st, uid):
+        return                                   # TKH1: it holds its own tower
     if c.is_inside(u["x"], u["z"]) is True or tac.elevated(u) is True:
         return                                   # inside or on the wall: the assault in the city leads it already
     stage = tuple(sa.sector["stage"])

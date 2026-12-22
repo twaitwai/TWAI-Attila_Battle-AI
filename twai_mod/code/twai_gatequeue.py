@@ -556,6 +556,8 @@ def step(sa, st, foes, rest, opened, stage, entry, add, cav=()):
     by_gate = {g["name"]: g for g in opened}
     waits = {}
     for uid, (kind, info) in sorted(res.items()):
+        if kind == "climb" and __import__("twai_towerkeep").blocked(sa, st, uid):
+            continue     # TKH1: it holds its own tower: through the gate like the others, never up another tower
         if kind == "climb":
             dk = sa.docked[info]
             sa.follow[uid] = {"k": info, "to": dk["to"], "since": now, "gq": True}

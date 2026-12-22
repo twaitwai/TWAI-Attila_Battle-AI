@@ -77,7 +77,8 @@ def _solo_r():
 # ---------------------------------------------------------------- 3. threat, reach, forecast, helpers
 def closing(tac, g, e):
     """Rider e runs towards the general (GE2_CLOSE_K of its speed_run, within GE2_CONE_DEG); no history: False."""
-    mv = tac.motion(e["id"], GE2_SPAN_S) if hasattr(tac, "motion") else None
+    # SPD1: at fast battle speed at least the last Python step (steps of 4+ s left no history: never closing)
+    mv = tac.motion(e["id"], max(GE2_SPAN_S, SPD.window(tac, 1))) if hasattr(tac, "motion") else None
     ve = _m()[1].speed(tac, e) or 0.0
     if mv is None or not ve or mv[0] < GE2_CLOSE_K * ve:
         return False

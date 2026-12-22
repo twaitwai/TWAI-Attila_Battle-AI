@@ -3545,6 +3545,7 @@ class Tactician:
             if self.gen_strike:
                 # running strike: foot troops nearby are no danger to cavalry, only free enemy cavalry
                 uncovered = [e for e in uncovered if self.is_free_cav(e, own, True)]
+            uncovered = GA.GAP.evade(self, g, uncovered, own)   # GAP1: on a trip only near enemies make him evade
             uncovered = FXC.gen_evade(self, st, g, foes, shield, uncovered, now)   # FX1: evade hysteresis
             if (GENERAL_RESCUE_ON and not self.general_rescue and self.phase == "engage" and not uncovered
                     and not free_cav_near and fit and now >= self.gen_cool):
@@ -3611,13 +3612,13 @@ class Tactician:
                             spot = self.esc_keep(spot, foes, now)
                             groups.append({"name": "General", "units": [g["id"]], "task": "move", "to": list(spot),
                                            "shape": "free", "positions": [{"unit": g["id"], "x": spot[0], "z": spot[1]}],
-                                           "run": near200})
+                                           "run": near200 or GA.GAP.fast(self, g)})   # GAP1: a trip runs
                             self.notes[g["id"]] = why
                             used.add(g["id"])
                             continue
                     groups.append({"name": "General", "units": [g["id"]], "task": "move", "to": list(spot),
                                    "shape": "free", "positions": [{"unit": g["id"], "x": spot[0], "z": spot[1]}],
-                                   "run": near200})
+                                   "run": near200 or GA.GAP.fast(self, g)})
                     self.notes[g["id"]] = "General steps up to rally a unit" if up else "General behind the line"
             used.add(g["id"])
         return groups
@@ -4285,6 +4286,8 @@ class Tactician:
             g = task_of.get(uid, {})
             if PHALANX2_ON and PH.unit(self, u, g, keys, foes, st, out):
                 continue   # PH1: phalanx keys only by twai_phalanx (removed from keys for the code below)
+            if __import__("twai_circle").step(self, u, g, keys, foes, now, out):
+                continue   # CIR1 (owner 22.12.): mounted missiles keep the Cantabrian circle on while they shoot
             on = self.ability_on.get(uid)
             phk = [k for k in PHALANX if k in keys]
             if phk and self.phal_march(u, g, phk[0], foes, st, out):
@@ -4619,6 +4622,7 @@ class Tactician:
         abil += self.ammo.lines(self, st, groups, self.carriers)   # Z24: flaming at gate and towers, pots ...
         if PW.PILAWALL_ON:
             abil += PW.lines(self, st, foes)   # PW1: fire at will off while only wall enemies are in pila range
+        abil += __import__("twai_ramhand").lines(self)   # RGH1: the ram hand-over lines, last for the crew
         if LARGE_ON:
             LG.melee_groups(self, st, groups)   # L4c
         for g in groups:
@@ -6795,11 +6799,11 @@ class Tactician:
             used.add(uid)
             return
         spot, why = self.siege_general_spot(st, u, inside_foes, sectors, top)
-        up = GA.step_at(self, st, u, foes, GA.ring_keep(self.city.plaza, inside=self.city.is_inside))   # GA3s
+        up = GA.step_at(self, st, u, foes, GA.ring_keep(self.city.plaza, inside=self.city.is_inside), spot)   # GA3s
         spot, why = (up, "GA3s: steps up for rally or inspire") if up else (spot, why)
         groups.append({"name": "General %s" % uid, "units": [uid], "task": "move", "to": list(spot),
                        "shape": "free", "positions": [{"unit": uid, "x": spot[0], "z": spot[1]}],
-                       "run": dist(pos(u), spot) > 40})
+                       "run": dist(pos(u), spot) > 40 or GA.GAP.fast(self, u)})   # GAP1: a trip runs
         self.notes[uid] = why
         used.add(uid)
         return

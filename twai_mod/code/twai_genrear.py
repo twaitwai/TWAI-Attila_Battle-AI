@@ -220,6 +220,8 @@ def _easy(tac, st, g, foes, own, now):
 def _rally(tac, st, g, foes, now):
     """The own wavering unit the general would step up to (twai_genabil.step_spot, owner rule general.6), or None."""
     GA, GAM = getattr(tac, "gabil", None), _m("twai_genabil")
+    if GA is not None and GAM.GAP.trips_on():   # GAP1: the trip (running or due) instead of the old step-up
+        return GAM.GAP.claims(tac, st, g, foes, now)
     if GA is None or GA.pick("rally", now) is None or now - GA.step_cool < GAM.STEP_COOL_S:
         return None
     R, b2b = GA.reach("com_rally"), getattr(tac, "b2b", None)

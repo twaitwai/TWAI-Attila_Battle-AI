@@ -57,6 +57,7 @@ import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, r
 import twai_route as RTW   # RT fix 09.12.: defenders walk the street net knot by knot (switch RTW.RT_DEF_ON)
 import twai_cityfp as CFP   # CFP1: the walled city map from the game's buildings
 import twai_mapwait as MPW   # MPW1: no orders in a started siege before the city map is decided
+import twai_allyrole as ALR     # ALR1: role when the player is only an ally
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
 import twai_sallyfix as SF     # SO2: a city map PB1 only guessed is no settlement evidence for SO1
 import twai_reviewtrig as RT   # C0r: extra review triggers (switch RT.C0R_ON)
@@ -369,6 +370,7 @@ class Commander:
         if PC.PB1_ON:   # PB1: a file about another battle is moved aside before anything reads it
             PC.screen(self, st)
             PC.screen_targets(self)   # PB1 fix 28.11.: city targets of an earlier siege
+        ALR.fix(self.dir, st, self.log)   # ALR1: the player fights as an ally: the role from the alliance number
         self.log("Commanders: " + (self.general_text() or "no campaign data").replace("\n", " | "))
         try:
             fresh = time.time() - os.path.getmtime(os.path.join(self.dir, "twai_prebattle.txt")) < 1800

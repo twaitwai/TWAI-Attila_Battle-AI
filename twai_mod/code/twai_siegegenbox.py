@@ -25,7 +25,10 @@ Rule (switch SGB1_ON), one hook in twai_siege.SiegeAttack.step right after the s
 - End: the threat routs, dies, goes inside the walls, is out of sight for good or more than SGB1_THREAT_M + SGB1_KEEP_M
   from the general and every slot: the helpers are free again (the flank guard takes them back to their slots) and the
   general goes back to his slot by the old rules.
-- Not in phase "city" (the riders are in the gate queue or inside).
+- Phase "city" (SGB1_CITY_ON, owner 22.12., session 20261222_143026: own foot came in over the wall, no gate was open, four
+  enemy riders fought the general outside and the riders stood on their posts): with no open gate as in the other phases;
+  with an open gate only threats at the general, no flank guard slots (the riders are in the gate queue or inside).
+SGC1 (twai_siegegencharge, owner 22.12.): an attacked general counter-charges, in every phase; he then gets no order here.
 SGB1b (switch SGB1B_ON, owner 21.12.): waiting foot helps too. Spears and pikes first, then heavy melee foot (armour_ref
 >= 40; the Z13z7 general_guard_groups ranking), from the foot that waits outside (no job, no equipment, no TW1 escort, not
 on or inside the wall, not in a gate march), only at a threat within SGB1_FOOT_M of the foot unit. One shared pool with the
@@ -41,6 +44,7 @@ from twai_unitq import dist_pt as _d
 from twai_unitq import xz_pos as _p
 
 SGB1_ON = True            # switch (owner 21.12.)
+SGB1_CITY_ON = True       # switch (owner 22.12.): help in phase city too (False: none there, as before)
 SGB1_THREAT_M = 200.0     # owner 21.12.: the riders react when an enemy is this near the general or a flank guard slot
 SGB1_MAX = 3              # chosen: at most this many helpers per threat
 SGB1_SEEN_S = 30          # chosen: an enemy out of sight counts at its last seen spot this long
@@ -261,14 +265,20 @@ def _end(sa, m, eid, st, now):
 
 def groups(sa, st, foes, cav, busy, now, general=()):
     """Hook in SiegeAttack.step (after the sally loop): [(group, why)] for the helpers and the general; the used units are
-    added to busy. Switch off: []."""
+    added to busy. Switch off: only the SGC1 counter-charge of the general (its own switch)."""
+    try:   # SGC1 (owner 22.12.): an attacked general counter-charges, every phase; before the helpers
+        import twai_siegegencharge as SGC
+        chg = SGC.groups(sa, st, foes, busy, now, general)
+    except Exception as ex:  # noqa
+        sa.tac.log("SGC1: error %r, no counter-charge" % (ex,))
+        chg = []
     if not SGB1_ON:
-        return []
+        return chg
     try:
-        return _groups(sa, st, foes, cav, busy, now, general, getattr(sa, "_sgb1_foot", None) or ())
+        return chg + _groups(sa, st, foes, cav, busy, now, general, getattr(sa, "_sgb1_foot", None) or ())
     except Exception as ex:  # noqa
         sa.tac.log(LBL + "error %r, no help orders" % (ex,))
-        return []
+        return chg
 
 
 def _groups(sa, st, foes, cav, busy, now, general, foot=()):
@@ -277,14 +287,14 @@ def _groups(sa, st, foes, cav, busy, now, general, foot=()):
     out = []
     gens = [u for u in general if not u.get("routing") and (u.get("men") or 0) > 0]
     gen = gens[0] if gens else None
-    if sa.phase == "city":
+    if sa.phase == "city" and not SGB1_CITY_ON:
         for eid in list(m["act"]):
             _end(sa, m, eid, st, now)
         m["hold"], m["gen"] = None, None
         return out
     STS.note(sa, st)
     riders = _free_riders(sa, st, cav, busy, foes)
-    slots = _slots(sa, riders)
+    slots = [] if sa.phase == "city" and getattr(sa, "open_gates", None) else _slots(sa, riders)
     fk = {}   # SGB1b: waiting foot that may help, {id: kind}; it is no threat source (slots, candidates stay riders)
     allp = riders + (_free_foot(sa, st, foot, busy, fk) if SGB1B_ON and foot else [])
     cand = _candidates(sa, st, foes, gen, slots, now)
@@ -346,7 +356,7 @@ def _general(sa, st, foes, m, gen, cand, busy, riders):
     """The general's order while a threat is within SGB1_THREAT_M of him: ride to the nearest helper, hold when one is
     near; in melee none (his own reflex fights)."""
     tac, act = sa.tac, m["act"]
-    if gen is None or not act:
+    if gen is None or not act or gen["id"] in busy:   # busy: SGC1 counter-charges
         m["hold"], m["gen"] = None, None
         return []
     near = [k for k in act if cand[k]["dg"] is not None and cand[k]["dg"] <= SGB1_THREAT_M]

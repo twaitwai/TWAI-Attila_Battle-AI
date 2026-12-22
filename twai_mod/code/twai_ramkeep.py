@@ -167,8 +167,10 @@ def _retake(sa, st, u, j, g, i, d, why):
     j["claim"], j["claimed"] = (i, now), True
     j["since"], j["start_d"] = now, d
     _mem(sa)["crew"][uid].update(back=now, gd=None)
-    _log(sa, "%s %s: takes its ram (vehicle %d) again: occupy, then the ram order on %s (building %d), %.0f m away" % (
-        uid, why, i, g["name"], g["k"], d))
+    v = (st.get("vehicles") or {}).get(i)
+    _log(sa, "%s %s: takes its ram (vehicle %d) again: occupy, then the ram order on %s (building %d), %.0f m away "
+         "(width %.0f m, %s m from the ram)" % (uid, why, i, g["name"], g["k"], d, u.get("width") or 0,
+                                               "%.0f" % _d(_p(u), (v["x"], v["z"])) if v else "?"))
 
 
 def tend(sa, st, u, j, g, d):
@@ -184,6 +186,7 @@ def tend(sa, st, u, j, g, d):
     c = _mem(sa)["crew"].setdefault(uid, {"fight": -9999, "back": -9999, "off": None, "gd": None, "gave": False})
     v = (st.get("vehicles") or {})[i]
     on = (u.get("width") or 99) < SG.EQUIP_WIDTH_M and _d(_p(u), (v["x"], v["z"])) <= SG.ATT_VEH_CREW_M
+    on = on or __import__("twai_ramhand").together(sa, st, u, i)   # RGH1: narrow and moving with the ram = on it
     if in_melee(sa, st, u):
         c["fight"] = now
     c["off"] = None if on else (c["off"] if c["off"] is not None else now)
@@ -274,7 +277,7 @@ def crew_able(sa, st, i):
     if u is None or u.get("routing") or (u.get("men") or 0) <= 0:
         return False
     m0 = (getattr(sa.tac, "init_men", None) or {}).get(cid) or u["men"]
-    if u["men"] < RM_ABLE_FRAC * m0:
+    if u["men"] < RM_ABLE_FRAC * m0 and not __import__("twai_missram").keeps(sa, cid):   # MRM1: it rams on
         return False
     for w, r in list(sa.reocc.items()):
         if r.get("i") == i:

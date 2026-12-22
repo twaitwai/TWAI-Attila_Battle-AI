@@ -37,6 +37,7 @@ STAMP_VERSION = 1
 for _p in (CODE, TOOLS):
     if _p not in sys.path:
         sys.path.append(_p)
+import twai_arcshot as ARC   # noqa: E402  ARC1: the mod list is part of the pack stamp
 import twai_game as GM   # noqa: E402  ATT2: game names
 PACK = GM.PACK_NAME
 try:
@@ -125,6 +126,8 @@ def decide(game, stamp, code=CODE):
             return "build", "the pack in data is not the one built for this game (update or copied by hand)"
     except OSError:
         return "build", "the pack in data is not readable"
+    if stamp.get("arc") != ARC.stamp(game):
+        return "build", "the mod list changed (ARC1 arrows)"
     if stamp.get("game_fp") == game_fp(game):
         return "ok", "game files unchanged"
     old, new = stamp.get("vanilla") or {}, vanilla_hashes(game)
@@ -137,7 +140,7 @@ def decide(game, stamp, code=CODE):
 
 def _stamp(game, code, pack_path, origin, why):
     return {"version": STAMP_VERSION, "lua": lua_hash(code), "game_fp": game_fp(game), "vanilla": vanilla_hashes(game),
-            "pack_sha": sha256_file(pack_path), "origin": origin, "reason": why,
+            "arc": ARC.stamp(game), "pack_sha": sha256_file(pack_path), "origin": origin, "reason": why,
             "time": time.strftime("%Y-%m-%d %H:%M:%S")}
 
 

@@ -26,6 +26,8 @@ MOD_CODE = os.path.dirname(os.path.abspath(P.__file__))
 fails, N = [], [0]
 
 
+__import__("twai_ramhand").RGH1_ON = False   # RGH1 off: this test pins the older ram rules (Z13z7, MPW1 push)
+
 def check(name, ok, info=""):
     N[0] += 1
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  " + str(info)[:600]))
