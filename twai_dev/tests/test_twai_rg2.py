@@ -115,7 +115,7 @@ check("RG2: write_prebattle computes the key in pcall before the gap and remembe
       "pcall(battle_key, pb)" in wp and "if key then seen_key = key end" in wp
       and wp.index("pcall(battle_key, pb)") < wp.index("since(last_write, now)"))
 check("RG2: write_prebattle holds back only the same battle inside the gap, another key writes at once",
-      "local other = key ~= nil and key ~= last_key" in wp and "if gap < REWRITE_GAP then" in wp
+      "local other = (key ~= nil and key ~= last_key) or (fled and not last_fled)" in wp and "if gap < REWRITE_GAP then" in wp
       and "if not other then" in wp and "written at once" in wp and "last_key = key" in wp)
 check("RG2: the prebattle file keeps time= (epoch, read in pcall) and gets the line rg2_key=",
       '"time=" .. val(os.time)' in wp and '"rg2_key=" .. tostring(key)' in wp)

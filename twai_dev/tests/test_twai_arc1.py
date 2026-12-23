@@ -88,6 +88,12 @@ _v, pr = DB.read_table(ents[0][1], ARC.T_PROJ, schema)
 _v, al = DB.read_table(ents[1][1], ARC.T_ALT, schema)
 pr = {r["key"]: r for r in pr}
 check("each bow has one high arc arrow, javelins and slings none", sorted(u for u in units) == ["u_w_a", "u_w_b"] and len(pr) == 2, units)
+check("fix 22.12.: no high arc for crossbows, javelins and plumbata (the game lists them as arrows)", not any(ARC.bow(*x) for x in (
+    ("mk_crossbow", "mk_crossbow_early", 70.0, 135), ("att_crossbow", "att_arrow_crossbow_normal", 75.0, 125),
+    ("mk_javelin_barbed", "mk_javelin_barbed", 45.0, 80), ("att_plumbata_precursor", "att_plumbata_precursor_normal", 40.0, 80))))
+check("... by speed and range too, without a telling name", not ARC.bow("x1", "p1", 75.0, 130) and not ARC.bow("x2", "p2", 45.0, 80))
+check("... every real bow keeps it", all(ARC.bow(*x) for x in (("mk_longbow", "mk_longbow_bodkin", 50.0, 140),
+      ("mk_composite_bow_horse", "mk_composite_bow_bodkin", 65.0, 150), ("cha_reflex", "cha_arrow_reflex_normal", 55.0, 135))))
 check("a shot type the bow does not use yet", units["u_w_a"][1] == "small_arm_whistling" and units["u_w_b"][1] == "small_arm_extended", units)
 check("the ammunition list links both, all names exist", {(r["missile_weapon"], r["projectile"]) for r in al} == {
     ("w_a", units["u_w_a"][0]), ("w_b", units["u_w_b"][0])} and all(r["projectile"] in pr for r in al), al)

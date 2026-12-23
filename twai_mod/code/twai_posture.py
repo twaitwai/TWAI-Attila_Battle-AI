@@ -55,7 +55,7 @@ def apply(tac, st, dp):
     """Sets the posture of the DEFAULT PLAN dp and of the running default plan by the power ratio.
     Returns the chosen posture or None. A plan from Claude stays untouched."""
     r = ratio(tac, st)
-    posture = pick(r)
+    posture = "attack" if __import__("twai_cornered").cornered(tac) else pick(r)   # CRN1: all in
     if posture is None:
         if r is not None:
             tac.log("F1: power ratio %.2f between %.1f and %.1f, posture left to Claude (default %s)" % (
@@ -68,7 +68,7 @@ def apply(tac, st, dp):
     if is_default(tac.plan):
         tac.plan["posture"] = posture
         tac.plan["intent"] = intent_of(posture)
-        tac.log("F1: power ratio %.2f, start posture %s" % (r, posture))
+        tac.log("F1: power ratio %s, start posture %s" % ("?" if r is None else "%.2f" % r, posture))
     else:
-        tac.log("F1: power ratio %.2f (%s), plan from Claude kept" % (r, posture))
+        tac.log("F1: power ratio %.2f (%s), plan from Claude kept" % (r or 0.0, posture))
     return posture

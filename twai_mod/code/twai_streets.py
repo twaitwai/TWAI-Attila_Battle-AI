@@ -12,6 +12,7 @@ import twai_gamespeed as SPD   # SPD1: step windows at every battle speed
 import twai_throat as THR      # THR1: spears in the gate throat close it for riders (switch THR.THR1_ON)
 
 import twai_heavyfoot as HV   # HV1: heavy slow foot, no long ways round (switch HV.HEAVYFOOT_ON)
+import twai_barricade as BAR   # BAR1: standing street barricades (switch BAR.BAR1_ON)
 import twai_dplroute as DPC   # DPL3c: streets with a trap are closed for riders (switch DPC.DPL3C_ON)
 import twai_dplthru as DPT    # DPL6: a rider-heavy army with no way round the traps rides through them (switch DPT.DPL6_ON)
 
@@ -81,6 +82,7 @@ def path(c, src, dst, avoid=(), extra=None):
     """Shortest way from the start nodes src {node: metres already walked} to node dst over streets and connection edges.
     avoid: edge ids left out; extra: {edge id: metres added}. Returns (metres, [edge dicts with frm, to]) or None."""
     adj = {}
+    avoid = BAR.shut(c, avoid)   # BAR1: never a street with a standing barricade
     for e in edges(c):
         if e["id"] in avoid:
             continue
@@ -163,6 +165,8 @@ def round_way(c, fr, p, src, key, avoid=(), extra=None):
         if r is None:
             return None
         cf = c.nodes[far]["c"]
+        if not BAR.end_ok(c, E, far, fc):   # BAR1: a barricade between that end and the enemy
+            return None
         return {"L1": L1, "L2": r[0] + dist(cf, fc), "pts": [tuple(e["pt"]) for e in r[1]] + [tuple(cf)], "es": r[1],
                 "end": far, "last": True, "src": src}
     N = fr["node"]
@@ -187,7 +191,7 @@ def sides(c, fr, src, extra=None, avoid=()):
     if fr["edge"] is not None:
         E = fr["edge"]
         for n in (E["a"], E["b"]):
-            r = path(c, src, n, set(avoid) | {E["id"]}, extra)
+            r = path(c, src, n, set(avoid) | {E["id"]}, extra) if BAR.end_ok(c, E, n, fr["c"]) else None   # BAR1
             if r is not None:
                 out.append({"L": r[0] + dist(c.nodes[n]["c"], fr["c"]), "es": r[1], "end": n, "last": True})
         return out
@@ -246,7 +250,7 @@ class Spread:
                 return k, {k[1]: 0.0}, [], p
             e = next((x for x in edges(c) if k is not None and x["id"] == k[1]), None)
             if e is not None:
-                return k, {e["a"]: dist(p, c.nodes[e["a"]]["c"]), e["b"]: dist(p, c.nodes[e["b"]]["c"])}, [], p
+                return k, BAR.src(c, p, {e["a"]: dist(p, c.nodes[e["a"]]["c"]), e["b"]: dist(p, c.nodes[e["b"]]["c"])}), [], p
             return None, {}, [], p
         tg = sa.inner_target(entry) if entry is not None else None
         n = c.node_at(tg[0], tg[1], near_m=120.0) if tg is not None else None

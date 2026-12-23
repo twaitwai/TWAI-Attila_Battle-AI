@@ -285,6 +285,11 @@ def parse_state(txt):
             if k is not None:
                 st["buildings"][int(k)] = {"health": _num(p[1]) if len(p) > 1 else None,
                                            "owner": _num(p[2]) if len(p) > 2 else None}
+        elif line.startswith("barr="):
+            # BAR1: place of a street barricade barr=<place>,<game item or 0>,<health>,<owner>, every 5 s
+            p = [_num(x) for x in line[5:].split(",")] + [None] * 4
+            if p[0] is not None:
+                st.setdefault("barricades", {})[int(p[0])] = {"k": int(p[1] or 0), "health": p[2], "owner": p[3]}
         elif line.startswith("v="):
             # Z13x: siege vehicle v=<i>,<x>,<z> (bm:assault_equipment():vehicle_item(i)), every 5 s
             p = line[2:].split(",")

@@ -2524,6 +2524,7 @@ class Tactician:
 
     def update_phase(self, st, line1, foes, front, ex_status):
         now = st["tick"]
+        __import__("twai_cornered").keep(self, st)   # CRN1: a cornered army never defends
         if UF.UF1_ON and UF.attack(self, st):   # UF1: units without testudo under fire: the defence ends
             return
         fwd, _ = self.axes()

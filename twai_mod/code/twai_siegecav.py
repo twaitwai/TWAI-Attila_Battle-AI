@@ -852,7 +852,8 @@ def rh_burn(sa, st, foot, cav):
     melee riders (shock and melee cavalry by STR1 power), at most ATT_BURN_UNITS. The other riders keep their flank
     slots out of tower range. Never raises."""
     try:
-        if not (SCV1_RH_ON and SCV1_ON) or sa.burn is not None or sa.phase not in ("assault", "breach") or sa.open_gates:
+        if not (SCV1_RH_ON and SCV1_ON) or sa.burn is not None or sa.phase not in ("assault", "breach") or sa.open_gates \
+                or __import__("twai_noequip").active(sa):      # NEQ1: two units destroy that gate already
             return
         mod = __import__("sys").modules.get(type(sa).__module__)
         if not getattr(mod, "ATT_BURN_ON", True):
@@ -864,8 +865,8 @@ def rh_burn(sa, st, foot, cav):
         if __import__("twai_gateway").has_ram(sa, st):
             return        # GAW1: the ram takes the sector gate (its job may start a second later), riders burn another one
         gate = sa.sector["gate"]
-        if gate.get("k") is None:
-            return
+        if gate.get("k") is None or ((getattr(sa, "_gaw1", None) or {}).get("burn") or {}).get("k") == gate["k"]:
+            return        # NEQ1 (owner 22.12.): two units at most at one gate, GAW1's riders are there already
         n = int(getattr(mod, "ATT_BURN_UNITS", SCV1_RH_UNITS))
         busy = set(sa.jobs) | set(sa.follow) | set(sa.reocc)
 

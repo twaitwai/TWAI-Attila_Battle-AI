@@ -21,6 +21,7 @@ import twai_cavroute as CR
 import twai_dplthru as DT   # DPL6: a rider-heavy army with no way round the traps rides through them (switch DT.DPL6_ON)
 import twai_meleecav as MCV   # MCAV1: melee cavalry stays in the melee (switch MCV.MCAV1_ON)
 import twai_recharge as RCH   # RCH1: Attila riders wait for the charge recharge before the next charge (RCH.RCH1_ON)
+import twai_barricade as BAR   # BAR1: standing street barricades (switch BAR.BAR1_ON)
 import twai_route as RT
 import twai_streetcav2 as SC2   # SN3c: no cap, stop rules, new targets, endgame general (switch SC2.SN3C_ON)
 import twai_streets as STR
@@ -134,7 +135,7 @@ def _src(c, p):
     if k[0] == "n":
         return k, {k[1]: 0.0}
     e = next(x for x in STR.edges(c) if x["id"] == k[1])
-    return k, {e["a"]: dist(p, c.nodes[e["a"]]["c"]), e["b"]: dist(p, c.nodes[e["b"]]["c"])}
+    return k, BAR.src(c, p, {e["a"]: dist(p, c.nodes[e["a"]]["c"]), e["b"]: dist(p, c.nodes[e["b"]]["c"])})   # BAR1
 
 
 def _village(tac):
@@ -229,6 +230,9 @@ def _plan_route(tac, st, u, t, pinner=None):
                 why = "no street behind %s" % t["id"]
                 beh.append(why)
                 continue
+        if BAR.cross_way([pos(u)] + K + [tp]):   # BAR1: the last stretch counts too
+            why = "a barricade on the way"
+            continue
         L = dist(pos(u), K[0]) + sum(dist(K[i], K[i + 1]) for i in range(len(K) - 1)) + dist(a, tp)
         L += CR.DPC.way_m(c, es, spd)   # DPL3c: barricade break time as metres of ride (before the length limits)
         if L - direct > SC_MAX_EXTRA_M or L / max(1.0, spd) > SC_MAX_RIDE_S:

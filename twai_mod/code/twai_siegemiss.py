@@ -88,6 +88,7 @@ def working(sa, st, opened, mids):
     for k, d in sa.docked.items():
         if at(d.get("by"), d["pos"]):
             out.append((tuple(d["pos"]), "docked piece %s" % k))
+    out += __import__("twai_noequip").place(sa)   # NEQ1: the gate two melee units destroy
     foot = _foot_ids(sa, st, mids)
     for i, v in (st.get("vehicles") or {}).items():
         p = (v["x"], v["z"])

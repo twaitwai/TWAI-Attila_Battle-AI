@@ -84,10 +84,12 @@ def profile(tac):
     tac.battle_side and tac.giveup (for the overlay)."""
     try:
         b = getattr(tac, "battle", None) or {}
-        key = (b.get("kind"), b.get("ai"), b.get("battle_type"))
+        cr = __import__("twai_cornered").cornered(tac)   # CRN1: nobody withdraws
+        key = (b.get("kind"), b.get("ai"), b.get("battle_type"), cr)
         p = getattr(tac, "giveup", None)
         if p is None or getattr(tac, "_gu_key", None) != key:
             tac.battle_kind, tac.battle_side, p = battle_profile(b)
+            p = dict(p, after="hold") if cr else p
             tac.giveup, tac._gu_key = p, key
         return p
     except Exception:          # never stops a battle: the field profile

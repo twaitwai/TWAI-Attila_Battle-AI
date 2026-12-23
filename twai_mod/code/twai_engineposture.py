@@ -40,6 +40,8 @@ def is_field(tac):
 
 def posture(tac, st, old):
     """Default posture by power ratio, `old` without a ratio or outside field battles."""
+    if __import__("twai_cornered").cornered(tac):   # CRN1: it cannot retreat any more, all in
+        return "attack"
     if not is_field(tac) and not __import__("twai_vilcmd").on(tac):   # VIL3: a village without walls counts
         return old
     r = PO.ratio(tac, st)

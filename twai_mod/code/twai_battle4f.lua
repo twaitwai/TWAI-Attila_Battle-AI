@@ -466,6 +466,16 @@ local function write_state()
 		local okb, bl = pcall(building_lines)
 		if okb and bl then for _, l in ipairs(bl) do out[#out + 1] = l end end
 	end
+	if twai_bar then   -- BAR1: places of street barricades
+		local okr, rl = pcall(twai_bar.tick)
+		if okr and rl then for _, l in ipairs(rl) do out[#out + 1] = l end end
+		if not okr and not twai_bar.off then twai_bar.off = true; log("ERR BAR1 " .. tick .. ": " .. tostring(rl)); pcall(twai_bar.clear) end
+	end
+	if twai_wal then   -- ABR1: health of the wall pieces beside the attacked gate
+		local okw, wl = pcall(twai_wal.tick)
+		if okw and wl then for _, l in ipairs(wl) do out[#out + 1] = l end end
+		if not okw and not twai_wal.off then twai_wal.off = true; log("ERR ABR1 " .. tick .. ": " .. tostring(wl)); pcall(twai_wal.clear) end
+	end
 	if vehicle_lines then
 		local okv, vl = pcall(vehicle_lines)
 		if okv and vl then for _, l in ipairs(vl) do out[#out + 1] = l end end
@@ -678,6 +688,8 @@ NEW_KINDS[#NEW_KINDS + 1] = "ng1probe"   -- NG1 fix 14.12.: ability probe, crash
 NEW_KINDS[#NEW_KINDS + 1] = "wallscan"   -- WSC1 21.12.: the game's wall pieces by name, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "wallcheck"   -- WSH1 21.12.: one-item name and spot check of a shifted wall piece, crash guard only, not in the cap= line
 for w = 1, 8 do NEW_KINDS[#NEW_KINDS + 1] = "gatepart" .. w end   -- GAW1 22.12.: parts of a gate for attack_building on a gate, crash guard only, not in the cap= line
+NEW_KINDS[#NEW_KINDS + 1] = "barrcheck"   -- BAR1 22.12.: name, place and health of the few barricade items, crash guard only, not in the cap= line
+NEW_KINDS[#NEW_KINDS + 1] = "wallwatch"   -- ABR1 23.12.: place and health of the wall pieces Python names, crash guard only, not in the cap= line
 NEW_KINDS[#NEW_KINDS + 1] = "loose"   -- LSF1 21.12.: o=ID,loose,1|0 = change_formation_spacing, in the cap= line after end (Python: missiles outside)
 local newk = {}
 
@@ -742,7 +754,7 @@ caps_line = function()
 	if not newk.zone then newk_setup() end
 	local on = {}
 	if not ammo.off then on[#on + 1] = "shot" end
-	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" and k ~= "loose" and k ~= "wallscan" and k ~= "wallcheck" and string.sub(k, 1, 8) ~= "gatepart" then on[#on + 1] = k end end
+	for _, k in ipairs(NEW_KINDS) do if not newk[k].off and k ~= "planprobe" and k ~= "mapfp" and k ~= "ng1probe" and k ~= "loose" and k ~= "wallscan" and k ~= "wallcheck" and k ~= "barrcheck" and k ~= "wallwatch" and string.sub(k, 1, 8) ~= "gatepart" then on[#on + 1] = k end end
 	if bend.on then on[#on + 1] = "end" end   -- SPD2: the bridge writes end=1 when the battle is over
 	if not newk.sa.off and ownsa.ok() then on[#on + 1] = "own_sa" end   -- PH4: field 20 for own units too
 	if NG1_PROBE_ON and ng1_ok and ng1_ok() then on[#on + 1] = "gen_sa" end   -- NG1 fix 14.12. (b): gen flag from the ability
@@ -4077,6 +4089,214 @@ function twai_wsc_tick()
 	W.step()
 end
 
+-- ---------------------------------------------------------------- BAR1: which street barricades stand
+-- BAR1 2026-12-22 (owner: the defender's road blocks close a street for everybody): the map has places where a barricade
+-- can stand. Python writes twai_barr_watch.txt (spot=<i>,<x>,<z>, items=<first>,<last>: at most twai_bar.MAX item numbers
+-- in all). They are read once, STEP per tick, when the battle runs (after the deployment); an item named
+-- occupiable_barricade within MATCH_M of a place belongs to it. Then every 5 ticks one state line per place:
+-- barr=<i>,<item or 0>,<health>,<owner>. An item whose name changed starts the reading again (at most RESCAN times).
+-- Crash guard kind barrcheck (twai_barrcheck_trying.txt -> twai_barrcheck_bad.txt), off with twai_barrcheck_off.txt.
+twai_bar = {FILE = "twai_barr_watch.txt", MAX = 160, STEP = 15, MATCH_M = 4, HOLD = 4, RESCAN = 3, spots = nil, list = nil,
+	pos = 0, done = false, scans = 0, hold = nil, lines = nil, at = -99, off = false, seen = {}}
+
+function twai_bar.load()
+	local B = twai_bar
+	local r = open(B.FILE, "r")
+	if not r then return false end
+	local txt = r:read("*a") or ""
+	r:close()
+	if not string.find(txt, "\nend") then return false end
+	local spots, list = {}, {}
+	for a, b in string.gmatch(txt, "items=(%d+),(%d+)") do
+		for k = tonumber(a), tonumber(b) do
+			if #list >= B.MAX then break end
+			list[#list + 1] = k
+		end
+	end
+	for i, x, z in string.gmatch(txt, "spot=(%d+),([%-%d%.]+),([%-%d%.]+)") do
+		spots[#spots + 1] = {i = tonumber(i), x = tonumber(x), z = tonumber(z)}
+	end
+	if #spots == 0 or #list == 0 then return false end
+	B.spots, B.list = spots, list
+	return true
+end
+
+function twai_bar.clear() newk_mark("barrcheck", "") end
+
+function twai_bar.scan()
+	local B = twai_bar
+	newk_mark("barrcheck", "items from " .. tostring(B.list[B.pos + 1]) .. " at tick " .. tick)
+	B.hold = tick + B.HOLD
+	local last = math.min(#B.list, B.pos + B.STEP)
+	for j = B.pos + 1, last do
+		local b = nil
+		pcall(function() b = bm:buildings():item(B.list[j]) end)
+		local nm = b ~= nil and safe_call(b, "name") or nil
+		if type(nm) == "string" and string.find(nm, "occupiable_barricade", 1, true) then
+			local x, z = twai_wsc.pos(b)
+			for _, s in ipairs(B.spots) do
+				if x and math.sqrt((s.x - x) ^ 2 + (s.z - z) ^ 2) <= B.MATCH_M then s.k = B.list[j] end
+			end
+		end
+	end
+	B.pos = last
+	if B.pos >= #B.list then
+		B.done = true
+		local out = {}
+		for _, s in ipairs(B.spots) do out[#out + 1] = s.i .. "=" .. tostring(s.k or "not listed") end
+		log("BAR1: " .. #B.list .. " items read, barricade places: " .. table.concat(out, ", "))
+	end
+end
+
+function twai_bar.state()
+	local B = twai_bar
+	if B.lines and tick - B.at < 5 then return B.lines end
+	local out = {}
+	for _, s in ipairs(B.spots) do
+		local h, ow = nil, nil
+		if s.k then
+			local b = nil
+			pcall(function() b = bm:buildings():item(s.k) end)
+			local nm = b ~= nil and safe_call(b, "name") or nil
+			if type(nm) ~= "string" or not string.find(nm, "occupiable_barricade", 1, true) then
+				if B.scans < B.RESCAN then
+					B.scans, B.done, B.pos = B.scans + 1, false, 0
+					for _, q in ipairs(B.spots) do q.k = nil end
+					log("BAR1: item of place " .. s.i .. " is now " .. tostring(nm) .. ", the items are read again")
+					return nil
+				end
+				s.k = nil
+			else
+				h, ow = safe_call(b, "health"), safe_call(b, "alliance_owner_id")
+			end
+		end
+		local l = string.format("barr=%d,%d,%s,%s", s.i, s.k or 0, v2s(h), v2s(ow))
+		if B.seen[s.i] ~= l then B.seen[s.i] = l; log("BAR1: " .. l) end
+		out[#out + 1] = l
+	end
+	B.lines, B.at = out, tick
+	return out
+end
+
+-- the state lines (nil: nothing to say); called by the state writer
+function twai_bar.tick()
+	local B = twai_bar
+	if B.hold and tick >= B.hold and B.done then B.hold = nil; newk_mark("barrcheck", "") end
+	if B.off or bphase == "deploy" then return nil end
+	if not B.spots then
+		if tick % 5 ~= 0 or not B.load() then return nil end
+		if not newk.barrcheck then newk_setup() end
+		if newk.barrcheck.off then
+			B.off = true
+			log("BAR1: off (" .. tostring(newk.barrcheck.why) .. ")")
+			return nil
+		end
+	end
+	if not B.done then
+		if twai_mfp and not (twai_mfp.done and not twai_mfp.hold) then return nil end
+		B.scan()
+		return nil
+	end
+	return B.state()
+end
+
+pcall(function() local w = open(twai_bar.FILE, "w"); if w then w:write("pending\n"); w:close() end end)   -- never the last battle's
+
+-- ---------------------------------------------------------------- ABR1: health of the wall pieces beside the attacked gate
+-- ABR1 2026-12-23 (owner: artillery shoots a damaged wall, a hole is a way in): Python writes twai_wall_watch.txt
+-- (wall=<map number>,<game number>,<x>,<z>, then end). The bridge reads STEP items per tick, keeps those whose place fits
+-- within MATCH_M and answers every 5 ticks with b=<map number>,<health>,<owner>, as for gates and towers. Only the listed
+-- items are read, at most MAX. Crash guard kind wallwatch (twai_wallwatch_trying.txt -> twai_wallwatch_bad.txt), off with
+-- twai_wallwatch_off.txt.
+twai_wal = {FILE = "twai_wall_watch.txt", MAX = 40, STEP = 10, MATCH_M = 4, HOLD = 4, list = nil, pos = 0, done = false,
+	hold = nil, lines = nil, at = -99, off = false, seen = {}}
+
+function twai_wal.load()
+	local W = twai_wal
+	local r = open(W.FILE, "r")
+	if not r then return false end
+	local txt = r:read("*a") or ""
+	r:close()
+	if not string.find(txt, "\nend") then return false end
+	local list = {}
+	for m, k, x, z in string.gmatch(txt, "wall=(%d+),(%d+),([%-%d%.]+),([%-%d%.]+)") do
+		if #list < W.MAX then list[#list + 1] = {m = tonumber(m), k = tonumber(k), x = tonumber(x), z = tonumber(z)} end
+	end
+	if #list == 0 then return false end
+	W.list = list
+	return true
+end
+
+function twai_wal.clear() newk_mark("wallwatch", "") end
+
+function twai_wal.scan()
+	local W = twai_wal
+	newk_mark("wallwatch", "items from " .. tostring(W.list[W.pos + 1].k) .. " at tick " .. tick)
+	W.hold = tick + W.HOLD
+	local last = math.min(#W.list, W.pos + W.STEP)
+	for j = W.pos + 1, last do
+		local s, b = W.list[j], nil
+		pcall(function() b = bm:buildings():item(s.k) end)
+		if b ~= nil then
+			local x, z = twai_wsc.pos(b)
+			s.ok = x ~= nil and math.sqrt((s.x - x) ^ 2 + (s.z - z) ^ 2) <= W.MATCH_M
+		end
+	end
+	W.pos = last
+	if W.pos >= #W.list then
+		W.done = true
+		local n = 0
+		for _, s in ipairs(W.list) do if s.ok then n = n + 1 end end
+		log("ABR1: " .. #W.list .. " wall pieces read, " .. n .. " at their place")
+	end
+end
+
+function twai_wal.state()
+	local W = twai_wal
+	if W.lines and tick - W.at < 5 then return W.lines end
+	local out = {}
+	for _, s in ipairs(W.list) do
+		if s.ok then
+			local b = nil
+			pcall(function() b = bm:buildings():item(s.k) end)
+			local h = b ~= nil and safe_call(b, "health") or nil
+			local ow = b ~= nil and safe_call(b, "alliance_owner_id") or nil
+			out[#out + 1] = string.format("b=%d,%s,%s", s.m, v2s(h), v2s(ow))
+			local step = type(h) == "number" and math.ceil(h * 10) or "nil"   -- one log line per tenth
+			if W.seen[s.m] ~= step then
+				if W.seen[s.m] ~= nil or step ~= 10 then log("ABR1: wall piece " .. s.m .. " health " .. v2s(h)) end
+				W.seen[s.m] = step
+			end
+		end
+	end
+	W.lines, W.at = out, tick
+	return out
+end
+
+-- the state lines (nil: nothing to say); called by the state writer
+function twai_wal.tick()
+	local W = twai_wal
+	if W.hold and tick >= W.hold and W.done then W.hold = nil; newk_mark("wallwatch", "") end
+	if W.off or bphase == "deploy" then return nil end
+	if not W.list then
+		if tick % 5 ~= 0 or not W.load() then return nil end
+		if not newk.wallwatch then newk_setup() end
+		if newk.wallwatch.off then
+			W.off = true
+			log("ABR1: off (" .. tostring(newk.wallwatch.why) .. ")")
+			return nil
+		end
+	end
+	if not W.done then
+		if twai_mfp and not (twai_mfp.done and not twai_mfp.hold) then return nil end
+		W.scan()
+		return nil
+	end
+	return W.state()
+end
+
+pcall(function() local w = open(twai_wal.FILE, "w"); if w then w:write("pending\n"); w:close() end end)   -- never the last battle's
+
 function twai_bridge_tick()
 	local start = clock()
 	local ok, err = pcall(function()
@@ -4152,7 +4372,7 @@ function twai_bridge_tick()
 	end)
 end
 
-log("twai_battle4f.lua loaded (version 2026-12-22b GAW1: attack_building(b, part) on a gate (,way=<n>, kinds gatepart1 to 8); 2026-12-21g WSH1: one-item check of a shifted wall piece (kind wallcheck, twai_wallcheck_off.txt); 2026-12-21f LSF1 fix: o=ID,loose,1|0 = change_behaviour_active(change_formation_spacing) (kind loose); 2026-12-21d WSC1 scan off by default (twai_wallscan_on.txt turns it on; it stopped the bridge timer); 2026-12-21c WSC1 fix: 40 items a tick from the front and the end, walls and gates; 2026-12-21b WSC1: attack_building on a wall piece by name and spot (at= field), the game's walls read once per battle, kind wallscan, twai_wallscan_off.txt; 2026-12-17 ATTFIX2: NG1 keys att_gen_* (Attila general abilities); 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles; 2026-12-20 WDG1: heartbeat watchdog, hb= line in twai_orders.txt, 30 s without a new one release the units, state line wd=, off with twai_watchdog_off.txt; 2026-12-21 TK2: two-step takeover, the first command for a unit taken from the game AI waits 2 ticks, off with twai_takeover_off.txt)")
+log("twai_battle4f.lua loaded (version 2026-12-23a ABR1: health of wall pieces (b= lines, kind wallwatch); 2026-12-22c BAR1: places of street barricades (barr= lines, kind barrcheck); 2026-12-22b GAW1: attack_building(b, part) on a gate (,way=<n>, kinds gatepart1 to 8); 2026-12-21g WSH1: one-item check of a shifted wall piece (kind wallcheck, twai_wallcheck_off.txt); 2026-12-21f LSF1 fix: o=ID,loose,1|0 = change_behaviour_active(change_formation_spacing) (kind loose); 2026-12-21d WSC1 scan off by default (twai_wallscan_on.txt turns it on; it stopped the bridge timer); 2026-12-21c WSC1 fix: 40 items a tick from the front and the end, walls and gates; 2026-12-21b WSC1: attack_building on a wall piece by name and spot (at= field), the game's walls read once per battle, kind wallscan, twai_wallscan_off.txt; 2026-12-17 ATTFIX2: NG1 keys att_gen_* (Attila general abilities); 2026-12-14b NG1 fix: general flag by rally/inspire ability (every new unit, cap gen_sa, kind ng1probe, twai_ng1probe_off.txt); 2026-12-14 NG1 fix probe: rally/inspire ability probe (log only); 2026-12-15 VIL1 fix mapfp: building fingerprint twai_buildings_map.txt (kind mapfp, twai_mapfp_off.txt); 2026-12-13b way C move_to_position default; PLANPROBE variants move, force_defend, snap, own_army (twai_planprobe.txt); 2026-12-12b LND2probe watch: pull source line (log only), method lists off; 2026-12-11 LND2probe watch (log only, twai_shipland_watch_on.txt); 2026-12-09 planner + LND2probe 2026-12-09 (12): B2 off (crash); (11): B2 attack_location, way A skipped, ways B e3 waypoints, B2, C planner; (9): ways A web ship_controller, B e3 waypoints, C planner with per-tick retake; (7): gotos first, dismount last and off before each goto; (4): o=ID,land ship landing probe, cap shipland; planner: one per alliance, scripted units re-taken, also after a release; 2026-12-07 PHP1 probe and CNT1 removed (crash at the deployment start); 2026-12-05 DPL1 probe removed; 2026-12-01 GAL2: o=ID,drop first as the behaviour drop_siege_equipment; 2026-11-26 GAL1: o=ID,drop lets go of a siege vehicle (cap drop); 2026-11-23 PH4: own units' special ability (cap own_sa), read-back after a toggle; 2026-11-22 F6: line after a refused ability; 2026-11-22 SPD2: end=1 line at phase Complete (cap end); 2026-11-19 MM1: o=ID,melee,0|1 (cap melee); 2026-11-17 UI3: UI probe removed, end of the bridge tick in pcall; 2026-11-11 R1: rout; 2026-11-09 Z13z11e: game AI ship target probe; Z13z11b: ship kind live; Z13z7: withdraw; Z13z4: attack_building in melee mode, teleport height, enemy special ability; Z26a: phase line and teleport in the deployment; Z18p: naval probe with twai_navalprobe_on.txt; Z13y: occupy_zone onto the wall, shot types, fire/skirmish/guard, game AI planner; Z13x vehicles; 2026-12-20 WDG1: heartbeat watchdog, hb= line in twai_orders.txt, 30 s without a new one release the units, state line wd=, off with twai_watchdog_off.txt; 2026-12-21 TK2: two-step takeover, the first command for a unit taken from the game AI waits 2 ticks, off with twai_takeover_off.txt)")
 pcall(function()
 	local r = open("twai_record.txt", "r")
 	if r then r:close(); record = true end

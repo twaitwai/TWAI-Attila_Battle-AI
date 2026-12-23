@@ -1212,6 +1212,8 @@ class SiegeAttack:
         foot = [u for u in own if u not in general and u not in cav and u not in art and u not in miss]
         outside_foes = [e for e in foes if c.is_inside(e["x"], e["z"]) is not True and tac.elevated(e) is not True]
         __import__("twai_startgate").update(self, st, foot)   # SOG1 (owner 22.12.): a gate broken at the start waits for the towers
+        __import__("twai_wallgap").update(self, st, foot)   # ABR1 (owner 23.12.): a hole in the wall is one more way in
+        c = tac.city
         self.gate_update(st, foes)
         opened = [g for g in c.gates if self.gate_open(st, g)]
         for g in opened:
@@ -1270,6 +1272,7 @@ class SiegeAttack:
         import twai_cityatt as CA     # SG1 city.11: all siege equipment lost, no gate open: withdraw or burn a gate
         if CA.step(self, st, [u for u in own if u["id"] not in used], foes, add):
             return groups
+        foot, miss = __import__("twai_noequip").step(self, st, foot, miss, foes, add)   # NEQ1 (owner 22.12.): two melee units destroy the gate
         foot, miss = __import__("twai_missram").split(self, st, foot, miss)   # MRM1: a missile ram crew counts as foot
         foot = __import__("twai_startgate").drops(self, st, foot, add)   # SOG1: no tower or ladder is dragged to a gate
         # --- assault jobs: who carries equipment
@@ -1386,7 +1389,7 @@ class SiegeAttack:
                 self.clear_step(st, foes, [u for u in up if u["id"] not in used and u["id"] not in team], used, add)
         rest = [u for u in rest if u["id"] not in used]
         self._foot_groups(entry, rest, add, used, stage, fwd, gate, up, tac, team, st, foes, c)
-        return self._other_groups(sec, foes, tac, miss, used, stage, fwd, lat, add, gate, c, art, st, opened, entry, cav, general, groups)
+        return __import__("twai_gateround").lead(self, st, self._other_groups(sec, foes, tac, miss, used, stage, fwd, lat, add, gate, c, art, st, opened, entry, cav, general, groups))   # GWR1 (owner 23.12.): round the city out of range
 
     def _carrier_group(self, u, add, c):
         """SPLIT2: SiegeAttack.step part, one unit with a siege job: gallery, hands on the engine, game control, walk to the engine, claim, assault order."""
@@ -1563,7 +1566,8 @@ class SiegeAttack:
         arty = getattr(tac, "arty", None)
         for u in art:
             if u["id"] not in used:
-                job = arty.siege_job(self, st, u, gate, opened, foes) if arty is not None else None
+                job = __import__("twai_wallgap").job(self, st, u, gate, opened, foes, arty)   # ABR1: gate, damaged wall or second way in
+                job = job or (arty.siege_job(self, st, u, gate, opened, foes) if arty is not None else None)
                 if job is not None:
                     add(job[0], job[1])
                     continue
@@ -2424,9 +2428,10 @@ class SiegeAttack:
         __import__("twai_dockmore").widen(self, st, foot, gate)   # DCK1 (owner 22.12.): a dock for every tower and ladder
         taken = {j["k"] for j in self.jobs.values()}
         free_docks = [(p, f) for p, f in self.sector["docks"] if p["k"] not in taken]
+        free_docks = __import__("twai_wallgap").docks(self, st, free_docks)   # ABR1: no tower or ladder where the artillery shoots
         gate_taken = any(j["what"] == "gate" and (not RAMGATE_ON or j["k"] == gate["k"])   # RM1 fix 21.12.: a ram
                          for j in self.jobs.values())                                       # that took another gate
-        if not self.kinds and not self.jobs and self.phase == "assault":
+        if not self.kinds and not self.jobs and self.phase == "assault" and not __import__("twai_noequip").bare(self, st):
             # nobody looks narrow: the narrowest foot units try first, the next ones when they turn out empty
             r, _med = width_ratios(foot)
             wave = sorted((u for u in foot if u["id"] not in self.no_equip and u["id"] in r), key=lambda u: r[u["id"]])
@@ -2825,6 +2830,8 @@ class SiegeAttack:
             # Z13z3 (G13w2: Claude's attack directives for followers on the tower ladder made them climb down halfway)
             return "%s goes up through the docked tower at wall piece %d; the engine leads it until it is on the wall" % (
                 uid, f["k"])
+        if __import__("twai_noequip").burner(self, uid):
+            return "%s destroys the gate; the engine leads it" % uid
         if self.holder and self.holder[0] == uid:
             return "%s holds %s from inside so that the army gets in; the engine leads it" % (uid, self.holder[1])
         if ATT_GATE_QUEUE:      # GQ1b: no directive into the city for a rider or the general waiting at a blocked gate

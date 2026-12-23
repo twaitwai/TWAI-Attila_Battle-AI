@@ -14,6 +14,7 @@ steep shot is aimed at any distance.
    The mod list is part of the pack stamp (stamp()): other mods, new pack at the next start of TWAI.
 2. Battle (option(), want(), called by twai_artillery.Ammo): shooter outside and not on the wall, target on the wall or in the
    city: high arc. All else: the normal arrow. Fire arrows against siege equipment go first.
+Bows only, see bow(): no crossbows, javelins, plumbata (fix 22.12., the game lists them as arrows too).
 The player's bows get the same extra ammunition button. Log "ARC1:". Never raises.
 """
 import json
@@ -27,6 +28,10 @@ import twai_paths as P
 ARC1_ON = True             # switch: tables in the pack and the change of ammunition in battle
 ARC1_DEG = 50              # launch angle: 140 m: top about 42 m, 5.8 s; lands about 8 m behind a 10 m wall
 ARC1_KEEP_S = 8            # the target must be out of the arc case this long before the normal arrow comes back
+ARC1_VER = 2               # part of the pack stamp: a new number builds the pack again on every PC
+ARC1_NOT = re.compile(r"crossb|arbalest|ballist|javelin|plumbata|precursor|pilum|dart|sling|throw")   # words in the keys
+ARC1_BOW_MS = 68.0         # the category "arrow" also holds bolts and thrown weapons: bows shoot with 50 to 65,
+ARC1_BOW_M = 100           # crossbows with 70 to 75; bows reach 135 m and more, thrown weapons 80
 ARC1_TYPES = ("small_arm_extended", "small_arm_whistling", "small_arm_poison", "small_arm_heavy", "small_arm_default")
 KEY = "twai_arc_"
 MAP_NAME = "twai_arc.json"
@@ -115,7 +120,7 @@ def stamp(game):
     if not ARC1_ON:
         return None
     try:
-        return [ARC1_DEG, 1] + _packs(game)[0]
+        return [ARC1_DEG, ARC1_VER] + _packs(game)[0]
     except Exception:  # noqa
         return None
 
@@ -163,6 +168,11 @@ def _load(game):
     return out, meta
 
 
+def bow(weapon, projectile, speed, reach):
+    """A real bow (owner 22.12.: a high arc makes no sense for crossbows). By the words in the keys and by the values."""
+    return not ARC1_NOT.search((weapon + " " + projectile).lower()) and speed <= ARC1_BOW_MS and reach >= ARC1_BOW_M
+
+
 def tables(game):
     """([(path in the pack, bytes)], {unit: [projectile, shot type]}). Raises on a problem (twai_packbuild catches it)."""
     data, meta = _load(game)
@@ -177,6 +187,9 @@ def tables(game):
         if d not in pr or _s(pr[d][1]["category"]) != "arrow" or pr[d][0] != ver:
             continue
         if _s(pr[d][1]["trajectory_sight"]) != "low":      # MK1212: javelins of the category arrow, already steep
+            continue
+        if not bow(w, d, _s(pr[d][1]["muzzle_velocity"], types["muzzle_velocity"]),
+                   _s(pr[d][1]["effective_range"], types["effective_range"])):
             continue
         used = {_s(pr[p][1]["shot_type"]) for p in [d] + alt.get(w, []) if p in pr}
         st = next((s for s in ARC1_TYPES if s not in used), None)

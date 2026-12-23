@@ -346,7 +346,7 @@ def _src(c, p):
     e = next((x for x in STR.edges(c) if x["id"] == loc[1]), None)
     if e is None:
         return None
-    return {n: _d(p, tuple(c.nodes[n]["c"])) for n in (e["a"], e["b"]) if n in c.nodes}
+    return _m("twai_barricade").src(c, p, {n: _d(p, tuple(c.nodes[n]["c"])) for n in (e["a"], e["b"]) if n in c.nodes})   # BAR1
 
 
 def _dst(c, p):
@@ -359,7 +359,8 @@ def _dst(c, p):
     e = next((x for x in STR.edges(c) if x["id"] == loc[1]), None)
     if e is None:
         return None
-    return min((e["a"], e["b"]), key=lambda n: _d(p, tuple(c.nodes[n]["c"])) if n in c.nodes else 1e9)
+    n = min((e["a"], e["b"]), key=lambda n: _d(p, tuple(c.nodes[n]["c"])) if n in c.nodes else 1e9)
+    return _m("twai_barricade").dst(c, e, p, n)   # BAR1: the end without a barricade in between
 
 
 def _on(e, f):

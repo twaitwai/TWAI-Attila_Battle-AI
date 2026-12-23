@@ -17,6 +17,7 @@ import math
 import sys
 
 import twai_citywall2 as CW
+import twai_noequip as NEQ   # NEQ1 (owner 22.12.): the same rule without any equipment from the start
 
 SG1_ATT_RATIO = 2.0   # owner city.11: burn a gate only with this many times the defender's power (may be tuned)
 SG1_ATT_WAIT_S = 20   # TWAI guess: the equipment must be gone this long before the decision
@@ -69,22 +70,29 @@ def lost_state(sa, st):
     m = mem(sa)
     if any(k in EQUIP for k in sa.kinds.values()) or any(k != "gallery" for k in sa.veh_kind.values()):
         m["had"] = True
-    if not m["had"] or sa.phase not in ("assault", "breach") or sa.open_gates or sa.burn is not None:
+    nev = not m["had"] and NEQ.never(sa, st)
+    if not (m["had"] or nev) or NEQ.active(sa) or sa.phase not in ("assault", "breach") or sa.open_gates or sa.burn is not None:
         return None
     if sa.on_wall(st) or any(c.is_inside(u["x"], u["z"]) is True for u in tac.own(st) if u.get("kind") != "ship"):
         return None
     if equipment_left(sa, st):
         return None
+    if nev:
+        return "no siege equipment, no gate open"
     return "all siege equipment lost, no gate open, nobody on the wall or inside"
 
 
-def burn(sa, st, free, why, own_p, foe_p):
+def burn(sa, st, free, why, own_p, foe_p, nev=False):
     """city.11: the burn job of twai_siege on the nearest gate that is not open. True when it started."""
     tac, c, S = sa.tac, sa.tac.city, _sg(sa)
     stage = (sa.sector or {}).get("stage") or c.plaza
     gates = [g for g in c.gates if g.get("k") is not None and not sa.gate_open(st, g)]
     if not gates:
+        sa._neq1_dead = True      # NEQ1: no gate an order can name: withdraw instead of waiting for ever
         return False
+    if NEQ.NEQ1_ON:
+        return NEQ.start(sa, st, free, gates, stage, "%s, power %.0f against %.0f" % (why, own_p, foe_p),
+                         own_p / max(foe_p, 1.0), nev)
     fresh = [g for g in gates if g["name"] not in sa.burn_done] or gates
     g = min(fresh, key=lambda q: _d(q["pos"], stage))
     pool = [u for u in free if u["id"] not in sa.jobs and u["id"] not in sa.follow and u["id"] not in sa.reocc
@@ -131,19 +139,25 @@ def step(sa, st, free, foes, add):
         if now - m["since"] < SG1_ATT_WAIT_S:
             return False
         own_p, foe_p = power_ratio(tac, st)
-        if foe_p > 0 and own_p >= SG1_ATT_RATIO * foe_p:
-            if burn(sa, st, free, why, own_p, foe_p):
+        nev = not m["had"]
+        need = NEQ.need(nev, SG1_ATT_RATIO)      # NEQ2 (owner 22.12.): 1.5 for an army that came without equipment
+        if own_p >= need * foe_p and (foe_p > 0 or NEQ.NEQ1_ON) and not NEQ.hopeless(sa):
+            if burn(sa, st, free, why, own_p, foe_p, nev):
                 m["since"] = None
+            if not NEQ.hopeless(sa):
+                return False
+        elif nev and NEQ.shoot(sa, st):
             return False
         if not tac.cap("withdraw"):
             _say(sa, "%s, power %.0f against %.0f: would withdraw, but the bridge has no withdraw (cap): waits as "
                  "before" % (why, own_p, foe_p))
             return False
-        m["withdraw"] = "%s, power %.0f against %.0f (less than %.1f times)" % (why, own_p, foe_p, SG1_ATT_RATIO)
+        m["withdraw"] = "%s, power %.0f against %.0f (%s)" % (why, own_p, foe_p, "no gate could be destroyed" if NEQ.hopeless(sa)
+                                                              else "less than %.1f times" % need)
         tac.log(CW.LBL + "%s: the army withdraws (city.11)" % m["withdraw"])
         ask = getattr(tac, "ask", None)
         if callable(ask):
-            ask("Siege attack: all siege equipment lost and no gate open, the army withdraws")
+            ask("Siege attack: %s, the army withdraws" % why)
         return withdraw(sa, st, free, foes, add, m["withdraw"])
     except Exception as e:  # noqa: BLE001
         CW._err(sa.tac, "cityatt.step", e)

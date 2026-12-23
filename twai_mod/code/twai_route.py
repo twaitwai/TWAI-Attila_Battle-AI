@@ -20,6 +20,7 @@ Switch: twai_siege.ATT_SPREAD (the street net package SN uses the Walker for its
 twai_siege (no cycle); twai_streets imports this module only inside Spread.__init__."""
 import math
 
+import twai_barricade as BAR   # BAR1: standing street barricades (switch BAR.BAR1_ON)
 import twai_streets as STR
 
 RT_KNOT_MAX_M = 60.0      # a street longer than this gets points in between (short stretches, owner)
@@ -129,6 +130,9 @@ class Walker:
         if e is None:
             self.rec.pop(uid)
             return "gone"
+        if BAR.cross_way([here] + r["knots"][r["k"]:]):   # BAR1: a barricade stands on the rest of the way
+            self.rec.pop(uid)
+            return "stuck"
         K, arr = r["knots"], self.arrive_m(speed)
         for j in range(min(len(K), r["k"] + 3) - 1, r["k"] - 1, -1):
             if dist(here, K[j]) <= arr:       # shortly before it arrives (also at one of the next two knots, when the
@@ -442,6 +446,8 @@ def _area_m(c):
 
 
 def _clear(c, a, b):
+    if BAR.cross(a, b):                             # BAR1: no shortcut over a barricade
+        return False
     D = dist(a, b)
     n = max(1, int(D / RT_DEF_STEP_M))
     return not any(_blocked(c, (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) for i in range(1, n))
@@ -537,11 +543,11 @@ def lead(tac, ex, st, orders):
             here, dst = pos(u), (o[1], o[2])
             v = _mod("twai_noretreat").speed(tac, u) or 3.0
             if r is None:
-                D = dist(here, dst)
-                if D <= RT_DEF_MIN_M or not _city_ok(c, here, dst) or house_m(c, here, dst) < RT_DEF_HOUSE_M:
+                D, bar = dist(here, dst), BAR.cross(here, dst)   # BAR1: a barricade closes the straight way
+                if not _city_ok(c, here, dst) or (not bar and (D <= RT_DEF_MIN_M or house_m(c, here, dst) < RT_DEF_HOUSE_M)):
                     continue                        # the straight way is free: the game walks it
                 w = def_way(c, here, dst)
-                if w is None or w[1] > D * RT_DEF_MAX_K or not all(_city_ok(c, p, dst) for p in w[0][:-1]):
+                if w is None or (w[1] > D * RT_DEF_MAX_K and not bar) or not all(_city_ok(c, p, dst) for p in w[0][:-1]):
                     continue                        # no way, a bad map, or a city way that leaves the walls
                 slack = STR.SN_SLACK * (2.0 if o[3] == "walk" else 1.0)
                 r = mem[uid] = {"to": tuple(home), "pts": w[0], "k": -1, "L": w[1], "t0": now,

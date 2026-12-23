@@ -147,6 +147,7 @@ def _target(sa, st, u, sp, foes, rng, m):
     near = [e for e in tg if _d(_p(e), sp["place"]) <= CVF1_NEAR_M]
     if not near and _d(here, sp["pos"]) > SGM.SGM1_ARRIVED_M:
         return None     # on the way only defenders at the place stop it
+    near, tg = __import__("twai_noequip").prefer(sa, sp, near, tg)   # NEQ1 (owner 22.12.): his missiles first
     old = next((e for e in near if e["id"] == m["tgt"].get(u["id"])), None)
     if COV.CVF2_ON and u.get("kind") == "cav":     # CVF2: a closer target beats a long shot
         close = [e for e in (near or tg) if _d(_p(e), here) <= COV.CVF2_LONG_K * rng]

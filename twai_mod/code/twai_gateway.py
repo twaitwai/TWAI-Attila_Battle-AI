@@ -236,6 +236,7 @@ def _burn(sa, st, m, foes, gates, riders, mel, cav, busy, now):
         ram = {j.get("k") for j in sa.jobs.values() if j.get("what") == "gate"}
         if has_ram(sa, st):
             ram.add(sa.sector["gate"].get("k"))
+        ram |= __import__("twai_noequip").gates(sa)   # NEQ1: two foot units destroy these
         out = [e for e in foes if not e.get("routing") and c.is_inside(e["x"], e["z"]) is not True
                and sa.tac.elevated(e) is not True]
         gs = [g for g in gates if g["k"] not in ram and g["name"] not in m["done"]

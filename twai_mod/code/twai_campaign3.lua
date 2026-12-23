@@ -365,6 +365,35 @@ local function human_involved(event, pb)
 	return char_human(pb_side(pb, "attacker")) or char_human(pb_side(pb, "defender"))
 end
 
+-- CRN1 (2026-12-22, owner, player report): an army that already retreated this turn is wiped out when it loses the second
+-- battle. The first place of a defender per faction, cqi and turn is kept (file twai_lastdef.txt: the script loads anew
+-- after a battle). The same defender at another place in the same turn has retreated: true. A save loaded again puts it
+-- back at its first place: false.
+local function retreated(pb)
+	local c = pb_side(pb, "defender")
+	if not c then return false end
+	local turn = val(function() return get_scripting().game_interface:model():turn_number() end)
+	local id = val(function() return c:faction():name() end) .. " " .. val(function() return c:cqi() end) .. " " .. turn
+	local place = val(function() return c:logical_position_x() end) .. "," .. val(function() return c:logical_position_y() end)
+	if not string.match(id, "^%S+ %d+ %d+$") or not string.match(place, "^[%d%.]+,[%d%.]+$") then return false end
+	local f = open("twai_lastdef.txt", "r")
+	local old = f and f:read("*a") or ""
+	if f then f:close() end
+	for l in string.gmatch(old, "[^\r\n]+") do
+		local i, p = string.match(l, "^(.-)|(.*)$")
+		if i == id then return p ~= place end
+	end
+	local keep = {}
+	for l in string.gmatch(old, "[^\r\n]+") do   -- only the lines of this turn stay
+		if string.match(l, " (%d+)|") == turn then keep[#keep + 1] = l end
+	end
+	keep[#keep + 1] = id .. "|" .. place
+	f = open("twai_lastdef.txt", "w")
+	if f then f:write(table.concat(keep, "\n") .. "\n"); f:close() end
+	return false
+end
+local last_fled = false   -- CRN1: the last prebattle file said retreated
+
 local function write_prebattle(event, context)
 	local now = now_s()
 	local pb = obj(function() return context:pending_battle() end)
@@ -384,8 +413,14 @@ local function write_prebattle(event, context)
 		if okk then key = k end
 		if key then seen_key = key end
 	end
+	local fled = false   -- CRN1: read before the gap, the second battle can follow within seconds with the same key
+	if pb and pbg_on("retreated") then
+		local okr, v = pcall(retreated, pb)
+		fled = okr and v == true
+		if not okr then log("CRN1: ERR " .. tostring(v)) end
+	end
 	-- RG2: the gap holds only the same battle; a pending battle with another key writes at once
-	local other = key ~= nil and key ~= last_key
+	local other = (key ~= nil and key ~= last_key) or (fled and not last_fled)
 	local gap = since(last_write, now)
 	if gap < REWRITE_GAP then
 		if not other then
@@ -393,12 +428,14 @@ local function write_prebattle(event, context)
 				log("RG2: prebattle held back (" .. event .. ", same battle " .. tostring(key) .. ", "
 					.. string.format("%.0f", gap) .. " s after the last write)")
 			end
+			pbg_mark("")   -- CRN1: its step is done
 			return
 		end
 		log("RG2: another pending battle (" .. tostring(key) .. ", before " .. tostring(last_key) .. "), written at once")
 	end
 	last_write = now
 	last_key = key
+	last_fled = fled
 	local out = {"time=" .. val(os.time), "clock=" .. os.date("%H:%M:%S"), "event=" .. event}
 	out[#out + 1] = "pending_battle=" .. (pb and "ok" or "-")
 	if RG2_ON then out[#out + 1] = "rg2_key=" .. tostring(key) end
@@ -416,6 +453,14 @@ local function write_prebattle(event, context)
 		if val(function() return pb:seige_battle() end) == "true" then
 			siege_pending_t = now
 			out[#out + 1] = "siege_pending=true"
+		end
+		out[#out + 1] = "defender.retreated=" .. tostring(fled)   -- CRN1, twai_cornered.py
+		if fled then log("CRN1: the defender retreated before in this turn") end
+		if both and pbg_on("strength") then
+			for _, m in ipairs({"attacker_strength", "defender_strength"}) do
+				out[#out + 1] = "pb." .. m .. "=" .. val(function() return pb[m](pb) end)
+			end
+			out[#out + 1] = "difficulty=" .. val(function() return get_scripting().game_interface:model():difficulty_level() end)
 		end
 		local att = pb_side(pb, "attacker")
 		local def = pb_side(pb, "defender")
@@ -604,7 +649,7 @@ local function on_panel_closed()
 end
 
 pbg_setup()   -- PBG1: a step that killed the game last time is turned off now (log line)
-log("twai_campaign3.lua loaded (version 3g 2026-12-18 PBG1: prebattle crash guard per step, key probe off by default; version 3f 2026-12-15: prebattle only with a human faction, has_ guards (player report); "
+log("twai_campaign3.lua loaded (version 3h 2026-12-22 CRN1: retreated defender, strength of both sides; version 3g 2026-12-18 PBG1: prebattle crash guard per step, key probe off by default; version 3f 2026-12-15: prebattle only with a human faction, has_ guards (player report); "
 	.. "version 3e 2026-11-29: GT1 pre-battle window of a loaded save; 3d RG2 write gap "
 	.. "per battle on " .. clock_name
 	.. (RG2_ON and "" or " (off: twai_rg2_off.txt)") .. "; 3c PB1 not fought mark, siege trigger, battle script 4f, keys "

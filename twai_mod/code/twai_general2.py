@@ -57,6 +57,7 @@ import twai_streetnet as SNN   # SN3b: street net note for Claude (knots, via, r
 import twai_route as RTW   # RT fix 09.12.: defenders walk the street net knot by knot (switch RTW.RT_DEF_ON)
 import twai_cityfp as CFP   # CFP1: the walled city map from the game's buildings
 import twai_mapwait as MPW   # MPW1: no orders in a started siege before the city map is decided
+import twai_cornered as CRN     # CRN1: an army that cannot retreat any more attacks
 import twai_allyrole as ALR     # ALR1: role when the player is only an ally
 import twai_prebattle_check as PC   # PB1: stale twai_prebattle.txt, city map from the deployment
 import twai_sallyfix as SF     # SO2: a city map PB1 only guessed is no settlement evidence for SO1
@@ -378,6 +379,7 @@ class Commander:
         except (OSError, Exception) as e:  # noqa
             self.tac.battle = None
             self.log("Battle type not determinable: %s" % e)
+        CRN.setup(self.tac, self.dir, self.log)   # CRN1: second battle after a retreat: attack, all in
         self.log(self.tac.battle["text"] if self.tac.battle else "Battle type unknown (no fresh twai_prebattle.txt)")
         T.GU.setup(self.tac)   # GU1: give-up profile (kind, side, thresholds) into the log and onto the tactician
         try:
@@ -608,6 +610,7 @@ class Commander:
         self.tac.kick.clear()
         if RTW.RT_DEF_ON:   # RT fix 09.12.: in village and city defence a long move across houses walks the street net
             orders = RTW.lead(self.tac, self.ex, st, orders)
+        __import__("twai_barricade").watch(self.tac, st, orders)   # BAR1: which street barricades stand (log "BAR1:")
         n = self.ex.resend_all(self.tac, st, orders)   # E503R drift fix 09.12.: after a ship hand-over every land order again
         if n:
             self.log("E503R: resend %d land orders after a ship hand-over (the game AI planner may have taken units)" % n)

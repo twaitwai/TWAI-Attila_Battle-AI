@@ -289,6 +289,9 @@ def adjust(sa, st, u, sp, rng, stage, foes, e, held, taken, gap):
                 uid, u.get("men") or 0, r["start"]))
             if p:
                 sp["pos"], sp["go"] = p, (p, now)
+        if __import__("twai_gateround").on(sa, uid):      # GWR1: on its way round, no step nearer to the wall
+            r["idle_t"], r["best"], r["walk_t"] = None, 1e9, None
+            return e, None
         tg = defenders(sa, foes)
         mem(sa)["own"] = [a for a in sa.tac.own(st) if a["id"] != uid and not a.get("routing")]
         if CVF2_OUT_ON and not held:
